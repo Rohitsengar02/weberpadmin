@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
+import { getDashboardReport } from "@/lib/dashboardRequest";
+import Image from "next/image";
 import Link from "next/link";
 import { 
   Users, 
@@ -25,12 +27,11 @@ import {
   Sparkles,
   PieChart as PieChartIcon
 } from "lucide-react";
-import { 
-  AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip as RechartsTooltip, ResponsiveContainer,
-  LineChart, Line, PieChart, Pie, Cell
-} from 'recharts';
-
-const LOCAL_CACHE_KEY = "admin_dashboard_cache_v2";
+const InflowChart = dynamic(() => import("./Charts").then(module => module.InflowChart), {
+  ssr: false,
+  loading: () => <div className="h-full rounded-xl bg-blue-50 motion-safe:animate-pulse" />
+});
+const BreakdownChart = dynamic(() => import("./Charts").then(module => module.BreakdownChart), { ssr: false });
 
 export default function Dashboard() {
   const [data, setData] = useState<any>(null);
@@ -56,28 +57,21 @@ export default function Dashboard() {
     return `₹${(amt / 100000).toFixed(2)} L`;
   };
 
-  // Fetch Dashboard data with Stale-While-Revalidate caching
+  const [failed, setFailed] = useState(false);
+
   async function fetchDashboardData(forceRefresh = false) {
-    if (forceRefresh) setIsRefreshing(true);
+    setIsRefreshing(true);
+    setFailed(false);
     try {
-      const url = forceRefresh ? "/api/reports?refresh=true" : "/api/reports";
-      const res = await fetch(url);
-      if (res.ok) {
-        const json = await res.json();
-        setData(json);
-        setLastUpdated(new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
-        // Persist to local cache for 0ms instant reload next time
-        try {
-          localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify({
-            data: json,
-            timestamp: Date.now()
-          }));
-        } catch {
-          // Ignore storage quota
-        }
-      }
-    } catch (error) {
-      console.error("Failed to fetch dashboard data:", error);
+      const response = await getDashboardReport(forceRefresh);
+      if (!response.ok) throw new Error("Report unavailable");
+      const report = await response.json();
+      setData(report);
+      setLastUpdated(new Date(report.updatedAt).toLocaleTimeString('en-IN', {
+        hour: '2-digit', minute: '2-digit', second: '2-digit'
+      }));
+    } catch {
+      setFailed(true);
     } finally {
       setLoading(false);
       setIsRefreshing(false);
@@ -85,25 +79,18 @@ export default function Dashboard() {
   }
 
   useEffect(() => {
-    // 1. Instant hydration from client-side local cache (0ms perceived load)
-    try {
-      const cached = localStorage.getItem(LOCAL_CACHE_KEY);
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        if (parsed && parsed.data) {
-          setData(parsed.data);
-          setLoading(false);
-          const time = new Date(parsed.timestamp).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
-          setLastUpdated(`Cached ${time}`);
-        }
-      }
-    } catch {
-      // Continue to network fetch
-    }
-
-    // 2. Background Revalidation (Network update)
-    fetchDashboardData(false);
+    try { localStorage.removeItem("admin_dashboard_cache_v2"); } catch {}
+    void fetchDashboardData();
   }, []);
+
+  if (failed && !data) {
+    return <div role="alert" className="bg-white rounded-xl p-6">
+      Campus data is unavailable. <button className="text-blue-700 underline" onClick={() => {
+        setLoading(true);
+        void fetchDashboardData(true);
+      }}>Try again</button>
+    </div>;
+  }
 
   const today = new Date().toLocaleDateString('en-US', { 
     month: 'short', 
@@ -119,7 +106,6 @@ export default function Dashboard() {
 
   // Extract data with safe fallbacks
   const kpis = data?.kpis || {};
-  const admissionData = data?.admissionData || [];
   const feeData = data?.feeData || [];
   const studentsByCourseData = data?.studentsByCourseData || [];
   const importantNotices = data?.importantNotices || [];
@@ -127,158 +113,37 @@ export default function Dashboard() {
   const dailyFees: {amount:number;count:number;name:string}[] = data?.feeTrendDaily || [];
   const peakDay = dailyFees.reduce<(typeof dailyFees)[number] | undefined>((peak, day) => !peak || day.amount > peak.amount ? day : peak, undefined);
   const dailyMean = dailyFees.length ? dailyFees.reduce((sum, day) => sum + day.amount, 0) / dailyFees.length : 0;
-  const logs = data?.logs || [];
   const collectionRate = kpis.collectionRate || (kpis.totalGrossFee > 0 ? Math.round((kpis.totalRevenue / kpis.totalGrossFee) * 100) : 0);
 
   return (
-    <div className="max-w-[1600px] mx-auto space-y-6 pb-12">
+    <div className="maya-overview max-w-[1600px] mx-auto space-y-5 pb-12">
       
       {/* Executive Header */}
       <header className="maya-page-heading">
+        <Image className="maya-overview-photo" src="/building.png" alt="" fill sizes="(max-width: 700px) 1px, 540px" />
         <div><p className="maya-date">{today}</p><h1>Campus overview</h1></div>
         <div className="maya-heading-actions">
           {lastUpdated && <span>Updated {lastUpdated}</span>}
           <button onClick={()=>fetchDashboardData(true)} disabled={isRefreshing}><RotateCw size={15} className={isRefreshing ? "animate-spin" : ""}/>Refresh</button>
         </div>
       </header>
-      {/* Primary KPI Deck (6 Cards) */}
-      <div className="maya-metrics grid grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6 gap-3">
-        
-        {/* 1. Total Students */}
-        <Link href="/dashboard/students" className="group">
-          <div className="bg-white rounded-2xl border border-slate-200/80 hover:border-indigo-400/80 shadow-sm hover:shadow-md transition-all p-5 flex flex-col justify-between h-[155px] relative overflow-hidden group-hover:-translate-y-0.5">
-            <div className="flex items-center justify-between">
-              <div className="w-10 h-10 rounded-xl bg-indigo-50 group-hover:bg-indigo-600 transition-colors flex items-center justify-center shrink-0">
-                <GraduationCap className="w-5 h-5 text-indigo-600 group-hover:text-white transition-colors" />
-              </div>
-            </div>
-            <div>
-              <p className="text-slate-500 text-xs font-bold uppercase tracking-wider">Total Students</p>
-              <h3 className="text-2xl font-black text-slate-800 tracking-tight mt-0.5">
-                {(kpis.totalStudents || 0).toLocaleString()}
-              </h3>
-              <p className="text-[11px] font-semibold text-slate-400 mt-0.5 group-hover:text-indigo-600 flex items-center gap-1 transition-colors">
-                <span>View student roster</span>
-                <ChevronRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
-              </p>
-            </div>
-            <div className="absolute -bottom-6 -right-6 w-20 h-20 bg-indigo-50/50 rounded-full pointer-events-none group-hover:scale-125 transition-transform" />
-          </div>
-        </Link>
-
-        {/* 2. Fee Revenue Collected */}
-        <Link href="/dashboard/finance" className="group">
-          <div className="bg-white rounded-2xl border border-slate-200/80 hover:border-emerald-400/80 shadow-sm hover:shadow-md transition-all p-5 flex flex-col justify-between h-[155px] relative overflow-hidden group-hover:-translate-y-0.5">
-            <div className="flex items-center justify-between">
-              <div className="w-10 h-10 rounded-xl bg-emerald-50 group-hover:bg-emerald-600 transition-colors flex items-center justify-center shrink-0">
-                <CreditCard className="w-5 h-5 text-emerald-600 group-hover:text-white transition-colors" />
-              </div>
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-100">
-                {collectionRate}% target
-              </span>
-            </div>
-            <div>
-              <p className="text-slate-500 text-xs font-bold uppercase tracking-wider">Fee Collected</p>
-              <h3 className="text-2xl font-black text-emerald-600 tracking-tight mt-0.5">
-                {formatLakhs(kpis.totalRevenue)}
-              </h3>
-              <p className="text-[11px] font-semibold text-slate-400 mt-0.5 group-hover:text-emerald-700 flex items-center gap-1 transition-colors">
-                <span>Total received</span>
-                <ChevronRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
-              </p>
-            </div>
-            <div className="absolute -bottom-6 -right-6 w-20 h-20 bg-emerald-50/50 rounded-full pointer-events-none group-hover:scale-125 transition-transform" />
-          </div>
-        </Link>
-
-        {/* 3. Outstanding Fee Dues */}
-        <Link href="/dashboard/finance" className="group">
-          <div className="bg-white rounded-2xl border border-slate-200/80 hover:border-rose-400/80 shadow-sm hover:shadow-md transition-all p-5 flex flex-col justify-between h-[155px] relative overflow-hidden group-hover:-translate-y-0.5">
-            <div className="flex items-center justify-between">
-              <div className="w-10 h-10 rounded-xl bg-rose-50 group-hover:bg-rose-600 transition-colors flex items-center justify-center shrink-0">
-                <Wallet className="w-5 h-5 text-rose-600 group-hover:text-white transition-colors" />
-              </div>
-            </div>
-            <div>
-              <p className="text-slate-500 text-xs font-bold uppercase tracking-wider">Pending Dues</p>
-              <h3 className="text-2xl font-black text-rose-600 tracking-tight mt-0.5">
-                {formatLakhs(kpis.totalOutstanding)}
-              </h3>
-              <p className="text-[11px] font-semibold text-slate-400 mt-0.5 group-hover:text-rose-700 flex items-center gap-1 transition-colors">
-                <span>Collect dues</span>
-                <ChevronRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
-              </p>
-            </div>
-            <div className="absolute -bottom-6 -right-6 w-20 h-20 bg-rose-50/50 rounded-full pointer-events-none group-hover:scale-125 transition-transform" />
-          </div>
-        </Link>
-
-        {/* 4. Transport Fleet */}
-        <Link href="/dashboard/transport" className="group">
-          <div className="bg-white rounded-2xl border border-slate-200/80 hover:border-amber-400/80 shadow-sm hover:shadow-md transition-all p-5 flex flex-col justify-between h-[155px] relative overflow-hidden group-hover:-translate-y-0.5">
-            <div className="flex items-center justify-between">
-              <div className="w-10 h-10 rounded-xl bg-amber-50 group-hover:bg-amber-500 transition-colors flex items-center justify-center shrink-0">
-                <Bus className="w-5 h-5 text-amber-600 group-hover:text-white transition-colors" />
-              </div>
-            </div>
-            <div>
-              <p className="text-slate-500 text-xs font-bold uppercase tracking-wider">Transport Buses</p>
-              <h3 className="text-2xl font-black text-slate-800 tracking-tight mt-0.5">
-                {kpis.totalBuses || 4} Buses
-              </h3>
-              <p className="text-[11px] font-semibold text-slate-400 mt-0.5 group-hover:text-amber-700 flex items-center gap-1 transition-colors">
-                <span>{kpis.fleetCapacity || 114} seat capacity</span>
-                <ChevronRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
-              </p>
-            </div>
-            <div className="absolute -bottom-6 -right-6 w-20 h-20 bg-amber-50/50 rounded-full pointer-events-none group-hover:scale-125 transition-transform" />
-          </div>
-        </Link>
-
-        {/* 5. Total Staff & Faculty */}
-        <Link href="/dashboard/users" className="group">
-          <div className="bg-white rounded-2xl border border-slate-200/80 hover:border-blue-400/80 shadow-sm hover:shadow-md transition-all p-5 flex flex-col justify-between h-[155px] relative overflow-hidden group-hover:-translate-y-0.5">
-            <div className="flex items-center justify-between">
-              <div className="w-10 h-10 rounded-xl bg-blue-50 group-hover:bg-blue-600 transition-colors flex items-center justify-center shrink-0">
-                <Users className="w-5 h-5 text-blue-600 group-hover:text-white transition-colors" />
-              </div>
-            </div>
-            <div>
-              <p className="text-slate-500 text-xs font-bold uppercase tracking-wider">Staff & Faculty</p>
-              <h3 className="text-2xl font-black text-slate-800 tracking-tight mt-0.5">
-                {(kpis.totalStaff || 1).toLocaleString()}
-              </h3>
-              <p className="text-[11px] font-semibold text-slate-400 mt-0.5 group-hover:text-blue-700 flex items-center gap-1 transition-colors">
-                <span>Staff directory</span>
-                <ChevronRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
-              </p>
-            </div>
-            <div className="absolute -bottom-6 -right-6 w-20 h-20 bg-blue-50/50 rounded-full pointer-events-none group-hover:scale-125 transition-transform" />
-          </div>
-        </Link>
-
-        {/* 6. Total Courses & Programs */}
-        <Link href="/dashboard/academics/courses" className="group">
-          <div className="bg-white rounded-2xl border border-slate-200/80 hover:border-purple-400/80 shadow-sm hover:shadow-md transition-all p-5 flex flex-col justify-between h-[155px] relative overflow-hidden group-hover:-translate-y-0.5">
-            <div className="flex items-center justify-between">
-              <div className="w-10 h-10 rounded-xl bg-purple-50 group-hover:bg-purple-600 transition-colors flex items-center justify-center shrink-0">
-                <BookOpen className="w-5 h-5 text-purple-600 group-hover:text-white transition-colors" />
-              </div>
-            </div>
-            <div>
-              <p className="text-slate-500 text-xs font-bold uppercase tracking-wider">Total Courses</p>
-              <h3 className="text-2xl font-black text-slate-800 tracking-tight mt-0.5">
-                {(kpis.totalCourses || 12).toLocaleString()}
-              </h3>
-              <p className="text-[11px] font-semibold text-slate-400 mt-0.5 group-hover:text-purple-700 flex items-center gap-1 transition-colors">
-                <span>Academic branches</span>
-                <ChevronRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
-              </p>
-            </div>
-            <div className="absolute -bottom-6 -right-6 w-20 h-20 bg-purple-50/50 rounded-full pointer-events-none group-hover:scale-125 transition-transform" />
-          </div>
-        </Link>
-
+      {failed && <p role="alert">Refresh failed. Showing the last available report.</p>}
+      <div className="maya-metrics">
+        {[
+          { name: "Students", value: kpis.totalStudents, icon: GraduationCap, path: "students" },
+          { name: "Fees collected", value: formatLakhs(kpis.totalRevenue), icon: CreditCard, path: "finance" },
+          { name: "Outstanding", value: formatLakhs(kpis.totalOutstanding), icon: Wallet, path: "finance" },
+          { name: "Buses", value: kpis.totalBuses, icon: Bus, path: "transport", detail: (kpis.fleetCapacity ?? 0) + " seats" },
+          { name: "Staff & faculty", value: kpis.totalStaff, icon: Users, path: "users" },
+          { name: "Courses", value: kpis.totalCourses, icon: BookOpen, path: "academics" }
+        ].map(({ name, value, icon: Icon, path, detail }) => (
+          <Link key={name} href={`/dashboard/${path}`}>
+            <div><Icon size={19} /><ArrowUpRight size={15} /></div>
+            <p>{name}</p>
+            <strong>{(value ?? 0).toLocaleString("en-IN")}</strong>
+            {detail && <small>{detail}</small>}
+          </Link>
+        ))}
       </div>
 
       {/* Financial Health & Target Progress Bar */}
@@ -292,7 +157,7 @@ export default function Dashboard() {
               <h3 className="text-base font-black text-slate-800 tracking-tight">Fee collection</h3>
             </div>
             <p className="text-xs text-slate-500 font-medium">
-              Gross Assessed: <strong className="text-slate-700 font-bold">{formatINR(kpis.totalGrossFee || 52455917)}</strong> across 301 enrolled student accounts.
+              Assessed <strong className="text-slate-700">{formatINR(kpis.totalGrossFee)}</strong> across {(kpis.totalStudents ?? 0).toLocaleString("en-IN")} student records.
             </p>
           </div>
 
@@ -349,11 +214,11 @@ export default function Dashboard() {
                     <TrendingUp className="w-4 h-4" />
                   </span>
                   <h3 className="text-lg font-black text-slate-800 tracking-tight">
-                    Fee Collection & Inflow Trends
+                    Collection trend
                   </h3>
                 </div>
                 <p className="text-xs text-slate-400 font-medium mt-0.5">
-                  Real-time fee receipts and revenue cashflow velocity across student accounts.
+                  Completed fee payments
                 </p>
               </div>
 
@@ -375,59 +240,7 @@ export default function Dashboard() {
             </div>
             
             <div className="h-[270px] w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart 
-                  data={feeChartFilter === "Daily Inflow" ? dailyFees : data?.feeTrendMonthly || []}
-                  margin={{ top: 10, right: 10, left: 0, bottom: 0 }}
-                >
-                  <defs>
-                    <linearGradient id="colorFeeInflow" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#10b981" stopOpacity={0.4}/>
-                      <stop offset="95%" stopColor="#10b981" stopOpacity={0.02}/>
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                  <XAxis 
-                    dataKey="name" 
-                    axisLine={false} 
-                    tickLine={false} 
-                    tick={{fill: '#94a3b8', fontSize: 12, fontWeight: 600}} 
-                  />
-                  <YAxis 
-                    axisLine={false} 
-                    tickLine={false} 
-                    tickFormatter={(val) => val >= 100000 ? `₹${(val / 100000).toFixed(1)}L` : val > 0 ? `₹${(val / 1000).toFixed(0)}k` : '₹0'}
-                    tick={{fill: '#94a3b8', fontSize: 11, fontWeight: 600}} 
-                  />
-                  <RechartsTooltip 
-                    content={({ active, payload, label }) => {
-                      if (active && payload && payload.length) {
-                        const val = Number(payload[0].value) || 0;
-                        const item = payload[0].payload;
-                        return (
-                          <div className="bg-slate-900 text-white p-3.5 rounded-2xl shadow-xl border border-slate-800 text-xs space-y-1">
-                            <p className="font-bold text-slate-300">{label}</p>
-                            <p className="text-emerald-400 font-black text-sm">{formatINR(val)}</p>
-                            {item?.count ? (
-                              <p className="text-[11px] text-slate-400 font-medium">{item.count} Verified Receipts</p>
-                            ) : null}
-                          </div>
-                        );
-                      }
-                      return null;
-                    }}
-                  />
-                  <Area 
-                    type="monotone" 
-                    dataKey="amount" 
-                    stroke="#10b981" 
-                    strokeWidth={3} 
-                    fillOpacity={1} 
-                    fill="url(#colorFeeInflow)" 
-                    activeDot={{r: 6, strokeWidth: 0, fill: '#059669'}} 
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
+              <InflowChart series={feeChartFilter === "Daily Inflow" ? dailyFees : data?.feeTrendMonthly || []} />
             </div>
           </div>
 
@@ -459,7 +272,7 @@ export default function Dashboard() {
               <div className="flex justify-between items-center mb-4">
                 <div className="flex items-center gap-2">
                   <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
-                  <h3 className="text-base font-black text-slate-800 tracking-tight">Recent Fee Receipts</h3>
+                  <h3 className="text-base font-black text-slate-800 tracking-tight">Recent receipts</h3>
                 </div>
                 <Link href="/dashboard/finance" className="text-indigo-600 text-xs font-bold hover:underline flex items-center gap-0.5">
                   View All Ledgers <ArrowUpRight className="w-3.5 h-3.5" />
@@ -547,8 +360,8 @@ export default function Dashboard() {
                 <div className="p-3 rounded-xl bg-slate-50/60 border border-slate-100 flex items-start gap-3">
                   <span className="w-2 h-2 rounded-full bg-emerald-400 mt-1.5 shrink-0" />
                   <div className="min-w-0">
-                    <p className="text-xs font-bold text-slate-800">Academic Session 2024-25 in Progress</p>
-                    <p className="text-[11px] text-slate-500 mt-0.5">All department lectures and lab schedules operating normally.</p>
+                    <p className="text-xs font-bold text-slate-800">No recent notices</p>
+                    <p className="text-[11px] text-slate-500 mt-0.5">New notices will appear here.</p>
                   </div>
                 </div>
               )}
@@ -569,28 +382,7 @@ export default function Dashboard() {
             <p className="text-xs text-slate-400 font-medium mb-4">Realized collection across categories</p>
             
             <div className="h-[210px] w-full relative">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={feeData}
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={68}
-                    outerRadius={92}
-                    paddingAngle={3}
-                    dataKey="value"
-                    stroke="none"
-                  >
-                    {feeData.map((entry: any, index: number) => (
-                      <Cell key={`fee-cell-${index}`} fill={entry.color} />
-                    ))}
-                  </Pie>
-                  <RechartsTooltip 
-                    formatter={(value: any) => [`₹${value} Lakh`, 'Amount']}
-                    contentStyle={{borderRadius: '12px', border: '1px solid #e2e8f0', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)'}}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
+              <BreakdownChart series={feeData} kind="fees" />
               <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
                 <span className="text-xl font-black text-slate-800">{formatLakhs(kpis.totalRevenue)}</span>
                 <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Collected</span>
@@ -620,33 +412,12 @@ export default function Dashboard() {
         <div className="bg-white rounded-3xl border border-slate-200/80 shadow-sm p-6 sm:p-7 flex flex-col md:flex-row items-center gap-6">
           <div className="w-full md:w-1/2">
             <h3 className="text-base font-black text-slate-800 mb-1">Enrollment by Program</h3>
-            <p className="text-xs text-slate-400 font-medium mb-4">Distribution across 7 active branches</p>
+            <p className="text-xs text-slate-400 font-medium mb-4">Most enrolled programs</p>
             
             <div className="h-[210px] w-full relative">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={studentsByCourseData}
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={68}
-                    outerRadius={92}
-                    paddingAngle={3}
-                    dataKey="value"
-                    stroke="none"
-                  >
-                    {studentsByCourseData.map((entry: any, index: number) => (
-                      <Cell key={`course-cell-${index}`} fill={entry.color} />
-                    ))}
-                  </Pie>
-                  <RechartsTooltip 
-                    formatter={(value: any) => [`${value} Students`, 'Enrolled']}
-                    contentStyle={{borderRadius: '12px', border: '1px solid #e2e8f0', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)'}}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
+              <BreakdownChart series={studentsByCourseData} kind="students" />
               <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                <span className="text-xl font-black text-slate-800">{(kpis.totalStudents || 301).toLocaleString()}</span>
+                <span className="text-xl font-black text-slate-800">{(kpis.totalStudents ?? 0).toLocaleString()}</span>
                 <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Students</span>
               </div>
             </div>
@@ -708,7 +479,7 @@ export default function Dashboard() {
             <span className="text-[10px] text-slate-400 font-medium">4 Bus Routes</span>
           </Link>
 
-          <Link href="/dashboard/academics/courses" className="p-3.5 rounded-2xl bg-slate-50/80 hover:bg-purple-50/80 border border-slate-100 hover:border-purple-200 transition-all group flex flex-col items-center text-center">
+          <Link href="/dashboard/academics" className="p-3.5 rounded-2xl bg-slate-50/80 hover:bg-purple-50/80 border border-slate-100 hover:border-purple-200 transition-all group flex flex-col items-center text-center">
             <div className="w-10 h-10 rounded-xl bg-purple-100 text-purple-600 flex items-center justify-center group-hover:scale-110 transition-transform mb-2">
               <BookOpen className="w-5 h-5" />
             </div>

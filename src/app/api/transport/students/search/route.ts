@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { query as pgQuery } from "@/lib/postgres";
+import { readQuery } from "@/lib/postgres";
 import { getCache, setCache } from "@/lib/redis";
 
 export const dynamic = 'force-dynamic';
@@ -47,7 +47,8 @@ export async function GET(request: Request) {
           s.batch,
           s.admission_year,
           s.student_status,
-          s.documents,
+          json_build_object('fatherName', coalesce(s.documents->>'fatherName', s.documents->>'father_name'),
+                            'parentMobile', coalesce(s.documents->>'parentMobile', s.documents->>'parent_mobile')) AS documents,
           s.fees
         FROM students s
         LEFT JOIN courses c ON s.selected_program = c.id
@@ -56,7 +57,7 @@ export async function GET(request: Request) {
         LIMIT 1000
       `;
 
-      const res = await pgQuery(allSql);
+      const res = await readQuery(allSql);
       const formatted = res.rows.map(s => {
         const docs = typeof s.documents === 'string' ? JSON.parse(s.documents) : (s.documents || {});
         const fatherName = (s.father_name || docs.fatherName || docs.father_name || '').trim();
@@ -154,7 +155,7 @@ export async function GET(request: Request) {
       LIMIT 50
     `;
 
-    const res = await pgQuery(sql, [searchPattern]);
+    const res = await readQuery(sql, [searchPattern]);
 
     const formatted = res.rows.map(s => {
       const docs = typeof s.documents === 'string' ? JSON.parse(s.documents) : (s.documents || {});

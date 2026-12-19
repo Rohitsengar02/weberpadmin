@@ -35,7 +35,7 @@ export default function DashboardLayout({
           setUserProfile({
             name: full,
             role: u.role || 'Admin',
-            photo: u.profilePhoto || `https://ui-avatars.com/api/?name=${encodeURIComponent(full)}&background=f43f5e&color=fff`
+            photo: u.profilePhoto || ""
           });
         }
       }
@@ -48,7 +48,7 @@ export default function DashboardLayout({
           setUserProfile({
             name: `${data.firstName} ${data.lastName}`,
             role: data.role,
-            photo: data.profilePhoto || `https://ui-avatars.com/api/?name=${data.firstName}+${data.lastName}&background=f43f5e&color=fff`
+            photo: data.profilePhoto || ""
           });
         }
       })
@@ -91,13 +91,14 @@ export default function DashboardLayout({
               <Link href="/api/auth/logout" onClick={async event=>{event.preventDefault();await fetch("/api/auth/logout",{method:"POST"});localStorage.removeItem("mayaerp_user");location.assign("/login");}}>Sign out</Link>
             </dialog>
             <Link aria-label="Open notice board" className="maya-icon-link" href="/dashboard/notices"><Bell size={18}/></Link>
-            <div className="flex items-center gap-3 pl-6 border-l border-slate-200 cursor-pointer group">
-              <div className="w-10 h-10 rounded-full bg-slate-200 border-2 border-white shadow-sm overflow-hidden group-hover:ring-2 group-hover:ring-rose-500 transition-all">
-                <img src={userProfile?.photo || "https://ui-avatars.com/api/?name=Admin+User&background=f43f5e&color=fff"} alt="Profile" />
+            <div className="flex items-center gap-3 pl-4 border-l border-blue-100">
+              <div className="maya-avatar">
+                {userProfile?.photo ? <img src={userProfile.photo} alt="" /> :
+                  userProfile?.name.split(/\s+/).map(part => part[0]).slice(0, 2).join("").toUpperCase()}
               </div>
               <div className="hidden sm:block">
-                <p className="text-sm font-bold text-slate-800 leading-tight">{userProfile?.name || "Admin User"}</p>
-                <p className="text-xs font-semibold text-slate-500">{userProfile?.role || "Super Admin"}</p>
+                <p className="text-sm font-bold text-slate-800 leading-tight">{userProfile?.name || "Account"}</p>
+                <p className="text-xs font-semibold text-slate-500">{userProfile?.role || ""}</p>
               </div>
             </div>
           </div>

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import { query as pgQuery } from '@/lib/postgres';
+import { readQuery as pgQuery } from '@/lib/postgres';
 
 function getPortalForRole(role: string): string {
   const rLower = (role || '').toLowerCase();
@@ -63,6 +63,7 @@ export async function POST(request: Request) {
     const cleanInput = (email || '').trim();
     const cleanLower = cleanInput.toLowerCase();
 
+    const start = performance.now();
     let user;
     try {
       const result = await pgQuery(
@@ -76,6 +77,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Sign-in is temporarily unavailable.' }, { status: 503 });
     }
 
+    const queried = performance.now();
     if (!user) {
       return NextResponse.json(
         { error: 'Invalid credentials. User not found.' },
@@ -158,6 +160,10 @@ export async function POST(request: Request) {
       },
       { status: 200 }
     );
+
+    response.headers.set('Server-Timing',
+      `db;dur=${(queried - start).toFixed(1)}, verify;dur=${(performance.now() - queried).toFixed(1)}`);
+    response.headers.set('Cache-Control', 'private, no-store');
 
     // Set HTTP-only auth_token cookie
     response.cookies.set({

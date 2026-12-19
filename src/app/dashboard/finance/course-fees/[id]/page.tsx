@@ -40,7 +40,7 @@ export default function CourseFeeStructureBuilder() {
   useEffect(() => {
     Promise.all([
       fetch(`/api/courses/${courseId}`).then(res => res.json()),
-      fetch(`/api/students?selectedProgram=${courseId}`).then(res => res.json()).catch(() => [])
+      fetch(`/api/students?view=picker&selectedProgram=${courseId}`).then(res => res.json()).catch(() => [])
     ])
       .then(([data, studentsData]) => {
         setCourse(data);

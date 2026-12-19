@@ -4,7 +4,7 @@ import { Redis } from '@upstash/redis';
 const redisUrl = process.env.UPSTASH_REDIS_REST_URL?.trim();
 const redisToken = process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
 export const redis = redisUrl && redisToken && process.env.CACHE_MODE !== 'memory'
-  ? new Redis({ url: redisUrl, token: redisToken })
+  ? new Redis({ url: redisUrl, token: redisToken, retry: false, signal: () => AbortSignal.timeout(1200) })
   : null;
 
 // Default TTL: 30 minutes = 1800 seconds
@@ -13,7 +13,33 @@ export const DEFAULT_CACHE_TTL = 1800;
 // ============================================================================
 // LEVEL 1: ULTRA-FAST IN-PROCESS RAM CACHE (0ms sub-millisecond latency)
 // ============================================================================
-const memoryCache = new Map<string, { data: any; expiry: number }>();
+type Entry = { data: unknown; expiry: number };
+declare global {
+  var mayaCache: Map<string, Entry> | undefined;
+  var mayaLoads: Map<string, Promise<unknown>> | undefined;
+}
+const memoryCache = globalThis.mayaCache ??= new Map<string, Entry>();
+const loads = globalThis.mayaLoads ??= new Map<string, Promise<unknown>>();
+
+// Share concurrent misses across route bundles. Invalidation detaches older work
+// so a query that started before a write cannot repopulate the cache afterwards.
+export async function readSnapshot<T>(key: string, load: () => Promise<T>, refresh = false, ttl = 15) {
+  if (!refresh) {
+    const hit = getMemoryCache<T>(key);
+    if (hit !== null) return { data: hit, source: 'memory' };
+    const pending = loads.get(key) as Promise<T> | undefined;
+    if (pending) return { data: await pending, source: 'shared' };
+  }
+  const task = load();
+  loads.set(key, task);
+  try {
+    const data = await task;
+    if (loads.get(key) === task) setMemoryCache(key, data, ttl);
+    return { data, source: 'postgres' };
+  } finally {
+    if (loads.get(key) === task) loads.delete(key);
+  }
+}
 
 export function getMemoryCache<T = any>(key: string): T | null {
   const item = memoryCache.get(key);
@@ -34,11 +60,15 @@ export function setMemoryCache(key: string, data: any, ttlSeconds: number = DEFA
 }
 
 export function delMemoryCache(key: string): void {
+  loads.delete(key);
   memoryCache.delete(key);
 }
 
 export function delMemoryCachePattern(pattern: string): void {
   const regex = new RegExp('^' + pattern.replace(/\*/g, '.*') + '$');
+  for (const k of loads.keys()) {
+    if (regex.test(k)) loads.delete(k);
+  }
   for (const k of memoryCache.keys()) {
     if (regex.test(k)) {
       memoryCache.delete(k);
@@ -50,33 +80,30 @@ export function delMemoryCachePattern(pattern: string): void {
 // LEVEL 2: MULTI-TIER CACHE (L1 In-Memory RAM + L2 Upstash Redis Cloud)
 // ============================================================================
 
-/**
- * Retrieve item with 2-tier caching:
- * 1. L1 RAM Cache (0ms)
- * 2. L2 Upstash Redis (~100-300ms)
- */
+// Avoid holding page requests behind a slow network cache. Keep the original
+// expiry policy for values loaded from Redis and skip it briefly after timeouts.
+let retryAfter = 0;
 export async function getCache<T = any>(key: string): Promise<T | null> {
-  // 1. Instant check in L1 RAM Cache
   const memoryHit = getMemoryCache<T>(key);
-  if (memoryHit !== null) {
-    return memoryHit;
-  }
+  if (memoryHit !== null) return memoryHit;
+  if (!redis || Date.now() < retryAfter) return null;
 
-  if (!redis) return null;
-
-  // 2. Fallback to L2 Upstash Redis (with fast 1.5s timeout guard so requests never stall)
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const timeoutPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500));
-    const data = await Promise.race([redis.get<T>(key), timeoutPromise]);
-    if (data !== null && data !== undefined) {
-      // Warm L1 cache for subsequent instant reads
-      setMemoryCache(key, data, 1);
-      return data;
-    }
+    const deadline = new Promise<null>(resolve => {
+      timer = setTimeout(() => {
+        retryAfter = Date.now() + 10_000;
+        resolve(null);
+      }, 180);
+    });
+    const data = await Promise.race([redis.get<T>(key), deadline]);
+    if (data != null) setMemoryCache(key, data, 1);
+    return data ?? null;
+  } catch {
+    retryAfter = Date.now() + 10_000;
     return null;
-  } catch (err) {
-    console.warn(`[Redis Cache] GET failed for key: ${key}`, err);
-    return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -101,6 +128,7 @@ export async function delCache(...keys: string[]): Promise<void> {
     if (!keys || keys.length === 0) return;
     const validKeys = keys.filter(Boolean);
     validKeys.forEach(k => delMemoryCache(k));
+    if (validKeys.includes('master:branches')) delMemoryCache('students:list:directory');
 
     if (redis && validKeys.length > 0) {
       await redis.del(...validKeys);
@@ -116,6 +144,11 @@ export async function delCache(...keys: string[]): Promise<void> {
 export async function delCachePattern(pattern: string): Promise<void> {
   try {
     delMemoryCachePattern(pattern);
+    if (/^(students:|master:(apps|courses)|transport:|fee:transactions)/.test(pattern)) {
+      delMemoryCache('fee:bundle:master');
+      delMemoryCache('dashboard:reports:summary');
+      delMemoryCache('students:list:directory');
+    }
     if (!redis) return;
     const keys = await redis.keys(pattern);
     if (keys && keys.length > 0) {

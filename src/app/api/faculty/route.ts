@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
-import { query } from "@/lib/postgres";
+import { readQuery } from "@/lib/postgres";
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
   try {
-    const { rows: faculty } = await query(
+    const { rows: faculty } = await readQuery(
       `SELECT id AS "_id", first_name AS "firstName", last_name AS "lastName", email
        FROM users WHERE role IN ('Faculty', 'Staff') ORDER BY first_name, last_name, id`
     );

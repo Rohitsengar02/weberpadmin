@@ -403,23 +403,12 @@ export default function FinanceDashboard() {
   };
 
   
-  const syncToLocalCache = (payload: any) => {
-    if (typeof window === "undefined" || !payload) return;
-    try {
-      localStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(payload));
-      sessionStorage.setItem(LOCAL_CACHE_KEY, JSON.stringify(payload));
-    } catch (e) {
-      console.warn("Storage sync error:", e);
-    }
-  };
-
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const fetchData = async (showLoader = false, forceBust = false) => {
     if (showLoader && !stats.totalReceivable) setIsLoading(true);
     if (forceBust) setIsRefreshing(true);
     try {
-      // 1. FAST SINGLE-SHOT BUNDLE (sub-20ms from Upstash Redis)
       const bundleUrl = forceBust ? "/api/finance/bundle?bust=true" : "/api/finance/bundle";
       const bundleRes = await fetch(bundleUrl);
       if (bundleRes.ok) {
@@ -435,8 +424,7 @@ export default function FinanceDashboard() {
           setCategories(Array.isArray(bundle.categories) ? bundle.categories : []);
           setAlertsData(bundle.alertsData || { summary: {}, alerts: [], defaulters: [] });
 
-          syncToLocalCache(bundle);
-          if (forceBust) showToast("Database refreshed & Redis cache updated!");
+          if (forceBust) showToast("Finance records refreshed.");
           return;
         }
       }
@@ -476,19 +464,6 @@ export default function FinanceDashboard() {
       setCategories(validCategories);
       setAlertsData(validAlerts);
 
-      syncToLocalCache({
-        stats: validStats,
-        transactions: validTxns,
-        payouts: validPayouts,
-        staffList: validStaff,
-        branches: validBranches,
-        courses: validCourses,
-        students: validStudents,
-        categories: validCategories,
-        alertsData: validAlerts,
-        timestamp: Date.now()
-      });
-      if (forceBust) showToast("Database refreshed & Redis cache updated!");
     } catch (error) {
       console.error("Failed to fetch finance data", error);
     } finally {
@@ -498,28 +473,11 @@ export default function FinanceDashboard() {
   };
 
   useEffect(() => {
-    // 1. FAST SWR HYDRATION: Check client-side localStorage/sessionStorage first (0ms instant load)
     if (typeof window !== "undefined") {
       try {
-        const cachedRaw = localStorage.getItem(LOCAL_CACHE_KEY) || sessionStorage.getItem(LOCAL_CACHE_KEY);
-        if (cachedRaw) {
-          const parsed = JSON.parse(cachedRaw);
-          if (parsed && parsed.stats) {
-            setStats(parsed.stats);
-            if (Array.isArray(parsed.transactions)) setTransactions(parsed.transactions);
-            if (Array.isArray(parsed.payouts)) setPayouts(parsed.payouts);
-            if (Array.isArray(parsed.staffList)) setStaffList(parsed.staffList);
-            if (Array.isArray(parsed.branches)) setBranches(parsed.branches);
-            if (Array.isArray(parsed.courses)) setCourses(parsed.courses);
-            if (Array.isArray(parsed.students)) setStudents(parsed.students);
-            if (Array.isArray(parsed.categories)) setCategories(parsed.categories);
-            if (parsed.alertsData) setAlertsData(parsed.alertsData);
-            setIsLoading(false);
-          }
-        }
-      } catch (err) {
-        console.warn("Local storage cache read error:", err);
-      }
+        localStorage.removeItem(LOCAL_CACHE_KEY);
+        sessionStorage.removeItem(LOCAL_CACHE_KEY);
+      } catch { /* Browser storage can be disabled. */ }
 
       // 1b. Restore saved active filters & scroll position (e.g. returning from Student profile)
       try {
@@ -551,7 +509,6 @@ export default function FinanceDashboard() {
       }
     }
 
-    // 2. Fetch fresh from PostgreSQL & Redis backend
     fetchData(true);
   }, []);
 
@@ -695,6 +652,17 @@ export default function FinanceDashboard() {
     }).format(amount || 0);
   };
 
+  const transactionsByStudent = useMemo(() => {
+    const groups = new Map<string, typeof transactions>();
+    for (const transaction of transactions) {
+      const id = transaction.studentId?._id || transaction.studentId?.id || transaction.studentId;
+      const group = groups.get(id);
+      if (group) group.push(transaction);
+      else groups.set(id, [transaction]);
+    }
+    return groups;
+  }, [transactions]);
+
   // Student Fee Summary Calculation
   const getStudentFeeSummary = (student: any) => {
     const courseId = typeof student.selectedProgram === "object" ? student.selectedProgram?._id : (student.selectedProgram || student.selected_program);
@@ -745,7 +713,7 @@ export default function FinanceDashboard() {
       gross = courseBaseFee;
     }
 
-    const studentTxns = transactions.filter(t => (t.studentId?._id || t.studentId?.id || t.studentId) === (student._id || student.id));
+    const studentTxns = transactionsByStudent.get(student._id || student.id) || [];
     const txnSum = studentTxns.reduce((sum, t) => sum + (Number(t.amount) || 0), 0);
     if (txnSum > paid) {
       paid = txnSum;
@@ -923,7 +891,6 @@ export default function FinanceDashboard() {
   // Filtered Students Roster
   const filteredStudents = useMemo(() => {
     return students.filter(s => {
-      const summary = getStudentFeeSummary(s);
       const fName = s.firstName || s.first_name || "";
       const mName = s.middleName || s.middle_name || "";
       const lName = s.lastName || s.last_name || "";
@@ -966,12 +933,14 @@ export default function FinanceDashboard() {
         matchesSemester = sem === Number(selectedSemester);
       }
 
+      if (!matchesSearch || !matchesCourse || !matchesYear || !matchesSemester) return false;
+      if (osFilter === "all") return true;
+      const summary = getStudentFeeSummary(s);
       const matchesOS =
-        osFilter === "all" ||
         (osFilter === "os_due" && summary.balance > 0) ||
         (osFilter === "cleared" && summary.paid > 0);
 
-      return matchesSearch && matchesCourse && matchesYear && matchesSemester && matchesOS;
+      return matchesOS;
     });
   }, [students, searchQuery, selectedCourse, selectedYear, selectedSemester, osFilter, courses, transactions]);
 

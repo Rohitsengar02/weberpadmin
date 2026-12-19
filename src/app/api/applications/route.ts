@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { query } from "@/lib/postgres";
+import { readQuery, query } from "@/lib/postgres";
 import { getCache, setCache, delCachePattern } from "@/lib/redis";
 import { mapApplicationRow } from "@/lib/admissionsMapper";
 
@@ -36,14 +36,14 @@ export async function GET(request: Request) {
 
     sql += ` ORDER BY created_at DESC;`;
 
-    const appsRes = await query(sql, params);
+    const appsRes = await readQuery(sql, params);
     const applications = appsRes.rows.map(mapApplicationRow);
 
     // 2. Student course stats from courses & students (or mock fallback if students is in pg)
     // Query courses from courses table or distinct programs
     let studentCourseStats: any[] = [];
     try {
-      const courseStatsRes = await query(`
+      const courseStatsRes = await readQuery(`
         SELECT 
           c.id,
           c.name,
@@ -61,7 +61,7 @@ export async function GET(request: Request) {
       }));
     } catch {
       // If courses table doesn't exist or differs, aggregate from applications directly
-      const fallbackStats = await query(`
+      const fallbackStats = await readQuery(`
         SELECT 
           selected_program as name,
           count(*) as filled
@@ -77,7 +77,7 @@ export async function GET(request: Request) {
     }
 
     // 3. Overall Statistics
-    const statsRes = await query(`
+    const statsRes = await readQuery(`
       SELECT 
         count(*) as total_apps,
         count(*) FILTER (WHERE status IN ('Accepted', 'Approved')) as admitted_count,

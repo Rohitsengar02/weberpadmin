@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { userFields, invalidateUsers, accountManagementRole, officeManagedRoles } from "@/lib/users";
 import { NextResponse } from "next/server";
-import { query as pgQuery } from "@/lib/postgres";
+import { readQuery, query as pgQuery } from "@/lib/postgres";
 import bcrypt from "bcryptjs";
 
 export const dynamic = 'force-dynamic';
@@ -10,7 +10,7 @@ export async function GET() {
   try {
     const manager = await accountManagementRole();
     if (!manager) return NextResponse.json({ error: "Access denied" }, { status: 403 });
-    const pgRes = await pgQuery(`
+    const pgRes = await readQuery(`
       SELECT ${userFields}
       FROM users
       ORDER BY created_at DESC

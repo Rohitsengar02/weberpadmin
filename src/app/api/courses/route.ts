@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { query as pgQuery } from "@/lib/postgres";
+import { readQuery, query as pgQuery } from "@/lib/postgres";
 import { getCache, setCache, delCachePattern, DEFAULT_CACHE_TTL } from "@/lib/redis";
 
 export const dynamic = 'force-dynamic';
@@ -53,7 +53,7 @@ export async function GET(request: Request) {
       params = [branchId];
     }
 
-    const res = await pgQuery(sql, params);
+    const res = await readQuery(sql, params);
     const courses = res.rows.map(c => {
       const branchObj = c.branch_id ? {
         _id: c.branch_id,

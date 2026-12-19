@@ -41,6 +41,7 @@ import {
   Database
 } from "lucide-react";
 import Link from "next/link";
+import { directoryFees } from "@/lib/directoryFees";
 
 const STUDENTS_FILTERS_KEY = "mayacollage_students_filters_state";
 
@@ -70,21 +71,18 @@ export default function StudentManagementDashboard() {
 
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [searchQuery, setSearchQuery] = useState(() => getInitialStudentFilter("q", "searchQuery", ""));
-  const [selectedFilter, setSelectedFilter] = useState(() => getInitialStudentFilter("status", "selectedFilter", "All"));
-  const [filterBranch, setFilterBranch] = useState(() => getInitialStudentFilter("branch", "filterBranch", "All"));
-  const [filterCourse, setFilterCourse] = useState(() => getInitialStudentFilter("course", "filterCourse", "All"));
-  const [filterYear, setFilterYear] = useState(() => getInitialStudentFilter("year", "filterYear", "All"));
-  const [filterSemester, setFilterSemester] = useState(() => getInitialStudentFilter("sem", "filterSemester", "All"));
-  const [filterSection, setFilterSection] = useState(() => getInitialStudentFilter("sec", "filterSection", "All"));
-  const [filterFeeStatus, setFilterFeeStatus] = useState(() => getInitialStudentFilter("fee", "filterFeeStatus", "All"));
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedFilter, setSelectedFilter] = useState("All");
+  const [filterBranch, setFilterBranch] = useState("All");
+  const [filterCourse, setFilterCourse] = useState("All");
+  const [filterYear, setFilterYear] = useState("All");
+  const [filterSemester, setFilterSemester] = useState("All");
+  const [filterSection, setFilterSection] = useState("All");
+  const [filterFeeStatus, setFilterFeeStatus] = useState("All");
   const [toastMsg, setToastMsg] = useState("");
 
   // Progressive Lazy Loading State
-  const [visibleCount, setVisibleCount] = useState<number>(() => {
-    const count = Number(getInitialStudentFilter("count", "visibleCount", 24));
-    return count > 24 ? count : 24;
-  });
+  const [visibleCount, setVisibleCount] = useState(24);
   const observerTarget = useRef<HTMLDivElement>(null);
   const pendingScrollYRef = useRef<number | null>(null);
   const isHydratedFiltersRef = useRef(false);
@@ -109,112 +107,123 @@ export default function StudentManagementDashboard() {
 
   const filters = ["All", "Active", "Inactive", "Suspended"];
 
-  // Helper to sync students to both localStorage and sessionStorage
-  const updateLocalStudentCache = (updatedList: any[]) => {
-    if (typeof window === "undefined") return;
-    try {
-      localStorage.setItem("mayacollage_students_cache", JSON.stringify(updatedList));
-      sessionStorage.setItem("mayacollage_students_cache", JSON.stringify(updatedList));
-      localStorage.setItem("mayacollage_students_cache_time", Date.now().toString());
-    } catch (err) {
-      console.warn("Storage write error", err);
-    }
-  };
-
-  const fetchData = async (forceRefresh = false) => {
-    if (forceRefresh) {
-      setIsRefreshing(true);
-    } else if (students.length === 0) {
-      setIsLoading(true);
-    }
-
-    try {
-      const url = forceRefresh ? "/api/students?bust=true" : "/api/students";
-      const [studentsRes, branchesRes, coursesRes] = await Promise.all([
-        fetch(url),
-        fetch("/api/branches"),
-        fetch("/api/courses")
-      ]);
-
-      const [studentsData, branchesData, coursesData] = await Promise.all([
-        studentsRes.json(),
-        branchesRes.json(),
-        coursesRes.json()
-      ]);
-
-      const studentsList = Array.isArray(studentsData) ? studentsData : [];
-      const branchesList = Array.isArray(branchesData) ? branchesData : [];
-      const coursesList = Array.isArray(coursesData) ? coursesData : [];
-
-      setStudents(studentsList);
-      setBranches(branchesList);
-      setCourses(coursesList);
-
-      // Persist in persistent browser localStorage and sessionStorage for instant 0ms loads
-      try {
-        localStorage.setItem("mayacollage_students_cache", JSON.stringify(studentsList));
-        localStorage.setItem("mayacollage_branches_cache", JSON.stringify(branchesList));
-        localStorage.setItem("mayacollage_courses_cache", JSON.stringify(coursesList));
-        localStorage.setItem("mayacollage_students_cache_time", Date.now().toString());
-
-        sessionStorage.setItem("mayacollage_students_cache", JSON.stringify(studentsList));
-        sessionStorage.setItem("mayacollage_branches_cache", JSON.stringify(branchesList));
-        sessionStorage.setItem("mayacollage_courses_cache", JSON.stringify(coursesList));
-      } catch (_) { }
-
-      if (forceRefresh) {
-        setToastMsg("Student records refreshed.");
-        setTimeout(() => setToastMsg(""), 3000);
-      }
-    } catch (error) {
-      console.error("Failed to fetch data", error);
-    } finally {
-      setIsLoading(false);
-      setIsRefreshing(false);
-    }
-  };
+  const [stats, setStats] = useState({ total: 0, active: 0, inactive: 0, suspended: 0 });
+  const [options, setOptions] = useState<any[]>([]);
+  const [groups, setGroups] = useState<Record<string, number>>({});
+  const [matched, setMatched] = useState(0);
+  const [error, setError] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const [ready, setReady] = useState(false);
+  const activeRequest = useRef<AbortController | null>(null);
+  const loadedQuery = useRef<string | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   useEffect(() => {
-    // 1. Instant 0ms load from localStorage (or sessionStorage)
     try {
-      const savedMode = localStorage.getItem("maya_students_view_mode") as any;
-      if (savedMode === "cards" || savedMode === "list" || savedMode === "branch_course") {
-        setViewMode(savedMode);
-      }
-
-      const cached = localStorage.getItem("mayacollage_students_cache") || sessionStorage.getItem("mayacollage_students_cache");
-      const cachedBranches = localStorage.getItem("mayacollage_branches_cache") || sessionStorage.getItem("mayacollage_branches_cache");
-      const cachedCourses = localStorage.getItem("mayacollage_courses_cache") || sessionStorage.getItem("mayacollage_courses_cache");
-
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setStudents(parsed);
-          setIsLoading(false);
-        }
-      }
-      if (cachedBranches) setBranches(JSON.parse(cachedBranches));
-      if (cachedCourses) setCourses(JSON.parse(cachedCourses));
-
-      // Check saved scroll position from sessionStorage
-      const rawFilters = sessionStorage.getItem(STUDENTS_FILTERS_KEY);
-      if (rawFilters) {
-        const parsedF = JSON.parse(rawFilters);
-        if (parsedF && parsedF.scrollY && Number(parsedF.scrollY) > 0) {
-          pendingScrollYRef.current = Number(parsedF.scrollY);
-        }
-      }
-    } catch (_) { } finally {
-      isHydratedFiltersRef.current = true;
-    }
-
-    // 2. Background revalidation from server silently
-    fetchData();
+      setSearchQuery(getInitialStudentFilter("q", "searchQuery", ""));
+      setSelectedFilter(getInitialStudentFilter("status", "selectedFilter", "All"));
+      setFilterBranch(getInitialStudentFilter("branch", "filterBranch", "All"));
+      setFilterCourse(getInitialStudentFilter("course", "filterCourse", "All"));
+      setFilterYear(getInitialStudentFilter("year", "filterYear", "All"));
+      setFilterSemester(getInitialStudentFilter("sem", "filterSemester", "All"));
+      setFilterSection(getInitialStudentFilter("sec", "filterSection", "All"));
+      setFilterFeeStatus(getInitialStudentFilter("fee", "filterFeeStatus", "All"));
+      const count = Number(getInitialStudentFilter("count", "visibleCount", 24));
+      setVisibleCount(Number.isFinite(count) ? Math.max(24, Math.min(count, 10000)) : 24);
+      const saved = localStorage.getItem("maya_students_view_mode");
+      if (saved === "cards" || saved === "branch_course") setViewMode(saved);
+      const filters = JSON.parse(sessionStorage.getItem(STUDENTS_FILTERS_KEY) || "{}");
+      if (filters.scrollY > 0) pendingScrollYRef.current = filters.scrollY;
+      // Retire the previous unbounded roster cache, including old documents.
+      localStorage.removeItem("mayacollage_students_cache");
+      sessionStorage.removeItem("mayacollage_students_cache");
+    } catch { /* Storage can be disabled. */ }
+    isHydratedFiltersRef.current = true;
+    setReady(true);
   }, []);
+
+  const params = new URLSearchParams();
+  if (searchQuery.trim()) params.set("q", searchQuery.trim());
+  for (const [key, value] of Object.entries({
+    status: selectedFilter, branch: filterBranch, course: filterCourse,
+    year: filterYear, sem: filterSemester, sec: filterSection, fee: filterFeeStatus
+  })) {
+    if (value !== "All") params.set(key, String(value));
+  }
+  if (viewMode === "branch_course") {
+    params.set("grouped", "1");
+    for (const [id, open] of Object.entries(expandedCourses)) {
+      if (open) params.append("expand", id);
+    }
+  }
+  const queryKey = params.toString();
+  const lastRefresh = useRef(0);
+
+  function fetchData(manual = false) {
+    if (manual) setIsRefreshing(true);
+    setRefresh(value => value + 1);
+  }
+
+  async function loadPage(offset: number, force: boolean, controller: AbortController) {
+    const request = new URLSearchParams(queryKey);
+    if (offset) request.set("offset", String(offset));
+    if (force) request.set("refresh", "true");
+    try {
+      const response = await fetch("/api/students/directory?" + request, { signal: controller.signal });
+      if (!response.ok) throw new Error("Directory unavailable");
+      const page = await response.json();
+      if (controller.signal.aborted) return;
+      loadedQuery.current = queryKey;
+      setStudents(previous => offset ? previous.concat(page.students) : page.students);
+      setOptions(page.options);
+      setStats(page.stats);
+      setMatched(page.matched);
+      setGroups(page.groups || {});
+      setCourses(page.courses);
+      setBranches(page.branches);
+      setError(false);
+    } catch {
+      if (!controller.signal.aborted) setError(true);
+    } finally {
+      if (!controller.signal.aborted) {
+        activeRequest.current = null;
+        setIsLoading(false);
+        setLoadingMore(false);
+        setIsRefreshing(false);
+      }
+    }
+  }
+
+  useEffect(() => {
+    if (!ready) return;
+    const controller = new AbortController();
+    activeRequest.current = controller;
+    const force = lastRefresh.current !== refresh;
+    setError(false);
+    setLoadingMore(false);
+    if (loadedQuery.current !== queryKey) setIsLoading(true);
+    const timer = setTimeout(() => {
+      lastRefresh.current = refresh;
+      void loadPage(0, force, controller);
+    }, searchQuery && !force ? 160 : 0);
+    return () => {
+      clearTimeout(timer);
+      activeRequest.current?.abort();
+    };
+  }, [ready, queryKey, refresh]);
+
+  useEffect(() => {
+    if (activeRequest.current || error || isLoading || loadedQuery.current !== queryKey ||
+        viewMode === "branch_course" || students.length >= Math.min(visibleCount, matched)) return;
+    const controller = new AbortController();
+    activeRequest.current = controller;
+    setLoadingMore(true);
+    void loadPage(students.length, false, controller);
+  }, [visibleCount, matched, students.length, queryKey, error, isLoading, viewMode]);
 
   // Restore scroll position once student rows have rendered
   useEffect(() => {
-    if (pendingScrollYRef.current !== null && students.length > 0) {
+    if (pendingScrollYRef.current !== null && students.length >= Math.min(visibleCount, matched) && matched > 0) {
       const targetY = pendingScrollYRef.current;
       const t = setTimeout(() => {
         window.scrollTo({ top: targetY, behavior: "instant" as ScrollBehavior });
@@ -222,11 +231,11 @@ export default function StudentManagementDashboard() {
       }, 100);
       return () => clearTimeout(t);
     }
-  }, [students.length, visibleCount]);
+  }, [students.length, visibleCount, matched]);
 
   // Sync active filters to sessionStorage & browser URL on every change
   useEffect(() => {
-    if (typeof window === "undefined" || !isHydratedFiltersRef.current) return;
+    if (!ready || !isHydratedFiltersRef.current) return;
     try {
       const currentScroll = window.scrollY || window.pageYOffset || 0;
       const stateToSave = {
@@ -259,6 +268,7 @@ export default function StudentManagementDashboard() {
       window.history.replaceState(null, "", newUrl);
     } catch (_) {}
   }, [
+    ready,
     searchQuery,
     selectedFilter,
     filterBranch,
@@ -273,7 +283,7 @@ export default function StudentManagementDashboard() {
 
   // Reset lazy load pagination on user filter change
   useEffect(() => {
-    if (!isHydratedFiltersRef.current) return;
+    if (!isHydratedFiltersRef.current || loadedQuery.current === null) return;
     setVisibleCount(24);
   }, [searchQuery, selectedFilter, filterBranch, filterCourse, filterYear, filterSemester, filterSection, filterFeeStatus, viewMode]);
 
@@ -285,10 +295,9 @@ export default function StudentManagementDashboard() {
   const handleDelete = async (id: string, name: string) => {
     if (!confirm(`Are you sure you want to delete student: ${name}?`)) return;
 
-    // Optimistic UI update and sync to local cache
+    // Optimistic UI update
     setStudents(prev => {
       const next = prev.filter(s => s._id !== id);
-      updateLocalStudentCache(next);
       return next;
     });
 
@@ -300,7 +309,8 @@ export default function StudentManagementDashboard() {
     try {
       const res = await fetch(`/api/students/${id}`, { method: "DELETE" });
       if (res.ok) {
-        setToastMsg("Student deleted successfully from PostgreSQL & cache invalidated!");
+        setToastMsg("Student deleted.");
+        fetchData();
         setTimeout(() => setToastMsg(""), 3000);
       } else {
         fetchData();
@@ -383,93 +393,7 @@ export default function StudentManagementDashboard() {
     }
   };
 
-  // Helper for student fee summary (Reconciled with Finance fee engine, components, and ledger)
-  const getFeeInfo = (student: any) => {
-    const progId = typeof student.selectedProgram === 'object' ? student.selectedProgram?._id : student.selectedProgram;
-    const courseObj = courses.find(c => c._id === progId || c.id === progId || c.code === student.courseCode);
-
-    let courseBaseFee = Number(courseObj?.tuitionFee) || Number(student.courseTuitionFee || student.course_tuition_fee) || 0;
-    if (Array.isArray(courseObj?.semesterFees) && courseObj.semesterFees.length > 0) {
-      const sumSem = courseObj.semesterFees.reduce((acc: number, sf: any) => acc + (Number(sf.fee) || 0), 0);
-      if (sumSem > 0) courseBaseFee = sumSem;
-    }
-
-    const feesObj = student?.fees || {};
-    const hasYears = Boolean(feesObj.years && Array.isArray(feesObj.years) && feesObj.years.length > 0);
-    const isConfigured = Boolean(feesObj.isConfigured || hasYears);
-
-    let total = Number(student.totalFee ?? student.total_fee) || 0;
-    let paid = Number(student.paidFee ?? student.paid_fee) || 0;
-    let gross = 0;
-    let discount = 0;
-
-    if (hasYears) {
-      let calcGross = 0;
-      let calcPaid = 0;
-      let calcDiscount = 0;
-
-      feesObj.years.forEach((fy: any) => {
-        let yrGross = 0;
-        let yrPaid = 0;
-
-        if (Array.isArray(fy.components) && fy.components.length > 0) {
-          fy.components.forEach((c: any) => {
-            yrGross += Number(c.amount) || 0;
-            yrPaid += Number(c.paid) || 0;
-          });
-        } else {
-          yrGross += (Number(fy.tuition?.total) || 0) + (Number(fy.exam?.total) || 0) + (Number(fy.transport?.total) || 0) + (Number(fy.other?.total) || 0);
-          yrPaid += (Number(fy.tuition?.paid) || 0) + (Number(fy.exam?.paid) || 0) + (Number(fy.transport?.paid) || 0) + (Number(fy.other?.paid) || 0);
-        }
-
-        if (Number(fy.yearPaid) > 0 && yrPaid === 0) {
-          yrPaid = Number(fy.yearPaid);
-        }
-
-        const yrDisc = Number(fy.discount) || 0;
-        calcDiscount += yrDisc;
-        calcGross += Math.max(0, yrGross - yrDisc);
-        calcPaid += yrPaid;
-      });
-
-      discount = calcDiscount;
-      if (calcGross > 0) total = calcGross;
-      if (calcPaid > paid) paid = calcPaid;
-    }
-
-    if (Number(feesObj.totalPaid) > paid) {
-      paid = Number(feesObj.totalPaid);
-    }
-
-    // Direct component-level paid attributes on student
-    const directCompsPaid = (Number(student.tuitionPaid || student.tuition_paid) || 0) +
-                            (Number(student.examPaid || student.exam_paid) || 0) +
-                            (Number(student.transportPaid || student.transport_paid) || 0) +
-                            (Number(student.otherPaid || student.other_paid) || 0);
-    if (directCompsPaid > paid) {
-      paid = directCompsPaid;
-    }
-
-    // Default to Course base fee if total is 0
-    if (total === 0 && courseBaseFee > 0) {
-      total = courseBaseFee;
-      gross = courseBaseFee;
-    }
-
-    const balance = Math.max(0, total - paid);
-    let status: "paid" | "partial" | "unpaid" = "unpaid";
-    if (total > 0) {
-      if (paid >= total) status = "paid";
-      else if (paid > 0) status = "partial";
-      else status = "unpaid";
-    } else if (student.feeStatus === "paid" || student.fee_status === "paid") {
-      status = "paid";
-    }
-
-    const percentage = total > 0 ? Math.min(100, Math.round((paid / total) * 100)) : 0;
-
-    return { isConfigured, gross, discount, total, paid, balance, status, percentage, courseBaseFee, courseObj };
-  };
+  const getFeeInfo = (student: any) => directoryFees(student, courses);
 
   // Quick 1-Click Toggle: Mark student as Paid or Unpaid
   const handleToggleStudentPaid = async (student: any, markPaid: boolean) => {
@@ -525,7 +449,7 @@ export default function StudentManagementDashboard() {
       }
     });
 
-    // Optimistic UI update immediately and sync to local cache
+    // Optimistic UI update
     setStudents(prev => {
       const next = prev.map(s => {
         if (s._id === student._id) {
@@ -544,7 +468,6 @@ export default function StudentManagementDashboard() {
         }
         return s;
       });
-      updateLocalStudentCache(next);
       return next;
     });
 
@@ -569,7 +492,6 @@ export default function StudentManagementDashboard() {
       if (res.ok && !updated.error) {
         setStudents(prev => {
           const next = prev.map(s => s._id === student._id ? { ...s, ...updated } : s);
-          updateLocalStudentCache(next);
           return next;
         });
 
@@ -584,7 +506,8 @@ export default function StudentManagementDashboard() {
           }
         } catch (_) { }
 
-        setToastMsg(markPaid ? `Marked ${student.firstName}'s fees as Fully Paid (Redis & Postgres Synced)!` : `Marked ${student.firstName}'s fees as Unpaid.`);
+        if (filterFeeStatus !== "All") fetchData();
+        setToastMsg(markPaid ? `Marked ${student.firstName}'s fees as Fully Paid.` : `Marked ${student.firstName}'s fees as Unpaid.`);
         setTimeout(() => setToastMsg(""), 3000);
       } else {
         fetchData();
@@ -615,85 +538,18 @@ export default function StudentManagementDashboard() {
     return any ? any[1] : '';
   };
 
-  const filteredStudents = useMemo(() => {
-    let result = students;
-    if (selectedFilter !== "All") {
-      result = result.filter(s => s.studentStatus === selectedFilter || s.status === selectedFilter);
-    }
-    if (filterBranch !== "All") {
-      result = result.filter(s => {
-        const bid = typeof s.selectedBranch === 'object' ? s.selectedBranch?._id : s.selectedBranch;
-        return bid === filterBranch;
-      });
-    }
-    if (filterCourse !== "All") {
-      result = result.filter(s => {
-        const pid = typeof s.selectedProgram === 'object' ? s.selectedProgram?._id : s.selectedProgram;
-        return pid === filterCourse;
-      });
-    }
-    if (filterYear !== "All") {
-      const qVal = filterYear.trim();
-      result = result.filter(s => {
-        const bt = String(s.batch || "").trim();
-        const sy = String(s.sessionYear || s.session_year || "").trim();
-        const ay = String(s.admissionYear || s.admission_year || "").trim();
-        const startYr = getStudentStartYear(s);
-        return (
-          bt === qVal ||
-          sy === qVal ||
-          bt.startsWith(qVal) ||
-          sy.startsWith(qVal) ||
-          ay.startsWith(qVal) ||
-          startYr === qVal
-        );
-      });
-    }
-    if (filterSemester !== "All") {
-      result = result.filter(s => s.selectedSemester === Number(filterSemester));
-    }
-    if (filterSection !== "All") {
-      if (filterSection === "None") {
-        result = result.filter(s => !s.selectedSection);
-      } else {
-        result = result.filter(s => s.selectedSection === filterSection);
-      }
-    }
-    if (filterFeeStatus !== "All") {
-      result = result.filter(s => {
-        const feeInfo = getFeeInfo(s);
-        return feeInfo.status === filterFeeStatus;
-      });
-    }
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      result = result.filter(s =>
-        (s.firstName?.toLowerCase() || "").includes(q) ||
-        (s.lastName?.toLowerCase() || "").includes(q) ||
-        (s.studentId?.toLowerCase() || "").includes(q) ||
-        (s.admissionNumber?.toLowerCase() || "").includes(q) ||
-        (s.mobileNumber?.toLowerCase() || "").includes(q) ||
-        (s.email?.toLowerCase() || "").includes(q)
-      );
-    }
-    return result;
-  }, [students, selectedFilter, filterBranch, filterCourse, filterYear, filterSemester, filterSection, filterFeeStatus, searchQuery, courses]);
-
-  // Lazy loading slice of students for smooth performance
-  const displayedStudents = useMemo(() => {
-    return filteredStudents.slice(0, visibleCount);
-  }, [filteredStudents, visibleCount]);
+  const displayedStudents = students.slice(0, visibleCount);
 
   // Infinite scroll intersection observer for progressive rendering
   useEffect(() => {
-    if (viewMode === "branch_course") return;
+    if (viewMode === "branch_course" || isLoading || loadingMore || error) return;
     const target = observerTarget.current;
     if (!target) return;
 
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries[0].isIntersecting && visibleCount < filteredStudents.length) {
-          setVisibleCount(prev => Math.min(prev + 24, filteredStudents.length));
+        if (entries[0].isIntersecting && visibleCount < matched) {
+          setVisibleCount(prev => Math.min(prev + 24, matched));
         }
       },
       { threshold: 0.1 }
@@ -701,13 +557,13 @@ export default function StudentManagementDashboard() {
 
     observer.observe(target);
     return () => observer.disconnect();
-  }, [visibleCount, filteredStudents.length, viewMode]);
+  }, [visibleCount, matched, viewMode, isLoading, loadingMore, error]);
 
   // Grouped Branches and Courses for Branch-Course View
   const branchCourseHierarchy = useMemo(() => {
     if (viewMode !== "branch_course") return [];
-    const roster = new Map<string, typeof filteredStudents>();
-    for (const student of filteredStudents) {
+    const roster = new Map<string, typeof students>();
+    for (const student of students) {
       const courseId = typeof student.selectedProgram === "object" ? student.selectedProgram?._id : student.selectedProgram;
       const group = roster.get(courseId);
       if (group) group.push(student);
@@ -740,13 +596,13 @@ export default function StudentManagementDashboard() {
         courses: coursesWithStudents
       };
     });
-  }, [branches, courses, filteredStudents, viewMode]);
+  }, [branches, courses, students, viewMode]);
 
   const uniqueBatches = useMemo(() => {
     const batches = new Set<string>();
     const targetStudents = filterCourse === "All"
-      ? students
-      : students.filter((s: any) => {
+      ? options
+      : options.filter((s: any) => {
           const pid = typeof s.selectedProgram === 'object' ? s.selectedProgram?._id : s.selectedProgram;
           return pid === filterCourse;
         });
@@ -754,22 +610,17 @@ export default function StudentManagementDashboard() {
     targetStudents.forEach((s: any) => {
       const b = (s.batch && String(s.batch).trim()) || (s.sessionYear && String(s.sessionYear).trim());
       if (b) {
-        const startYr = parseInt(b.slice(0, 4), 10);
-        if (startYr && startYr <= 2026) {
-          batches.add(b);
-        } else if (!startYr) {
-          batches.add(b);
-        }
+        batches.add(b);
       }
     });
     return Array.from(batches).sort().reverse();
-  }, [students, filterCourse]);
+  }, [options, filterCourse]);
 
   const uniqueStartYears = useMemo(() => {
     const yearsSet = new Set<string>();
     const targetStudents = filterCourse === "All"
-      ? students
-      : students.filter((s: any) => {
+      ? options
+      : options.filter((s: any) => {
           const pid = typeof s.selectedProgram === 'object' ? s.selectedProgram?._id : s.selectedProgram;
           return pid === filterCourse;
         });
@@ -779,7 +630,7 @@ export default function StudentManagementDashboard() {
       if (yr) yearsSet.add(yr);
     });
     return Array.from(yearsSet).sort().reverse();
-  }, [students, filterCourse]);
+  }, [options, filterCourse]);
 
   const dashboardMaxSemesters = useMemo(() => {
     let filteredCourses = courses;
@@ -796,7 +647,7 @@ export default function StudentManagementDashboard() {
 
   const dashboardAvailableSemesters = useMemo(() => {
     const semSet = new Set<number>();
-    const targetStudents = students.filter(s => {
+    const targetStudents = options.filter(s => {
       const bid = typeof s.selectedBranch === 'object' ? s.selectedBranch?._id : s.selectedBranch;
       const pid = typeof s.selectedProgram === 'object' ? s.selectedProgram?._id : s.selectedProgram;
       const matchBranch = filterBranch === "All" || bid === filterBranch;
@@ -813,7 +664,7 @@ export default function StudentManagementDashboard() {
       return Array.from(semSet).sort((a, b) => a - b);
     }
     return Array.from({ length: dashboardMaxSemesters }, (_, i) => i + 1);
-  }, [students, filterBranch, filterCourse, dashboardMaxSemesters]);
+  }, [options, filterBranch, filterCourse, dashboardMaxSemesters]);
 
   const batchMaxSemesters = useMemo(() => {
     let filteredCourses = courses;
@@ -827,18 +678,6 @@ export default function StudentManagementDashboard() {
     }
     return 8;
   }, [courses, batchBranch, batchProgram]);
-
-  const uniqueSections = useMemo(() => {
-    const sections = new Set(students.map(s => s.selectedSection).filter(Boolean));
-    return Array.from(sections).sort();
-  }, [students]);
-
-  const stats = useMemo(() => ({
-    total: students.length,
-    active: students.filter(s => s.studentStatus === 'Active' || s.status === 'Active').length,
-    inactive: students.filter(s => s.studentStatus === 'Inactive' || s.status === 'Inactive').length,
-    suspended: students.filter(s => s.studentStatus === 'Suspended' || s.status === 'Suspended').length,
-  }), [students]);
 
   return (
     <div className="maya-directory min-h-screen pb-24 relative font-sans text-slate-800">
@@ -949,7 +788,7 @@ export default function StudentManagementDashboard() {
       <div className="max-w-[1600px] mx-auto px-6 lg:px-8 mt-8 space-y-6">
 
         {/* KPI Stats Row */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-5">
+        <div className="maya-directory-stats grid grid-cols-2 lg:grid-cols-4 gap-3">
           {[
             { label: "Total Students", value: stats.total, color: "text-slate-900", bg: "bg-indigo-50", icon: GraduationCap },
             { label: "Active Profiles", value: stats.active, color: "text-emerald-600", bg: "bg-emerald-50", icon: CheckCircle2 },
@@ -959,7 +798,7 @@ export default function StudentManagementDashboard() {
             <motion.div key={stat.label} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.05 }} className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm flex items-center justify-between">
               <div>
                 <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">{stat.label}</span>
-                <div className={`text-2xl font-black mt-1 ${stat.color}`}>{stat.value}</div>
+                <div className={`text-2xl font-black mt-1 ${stat.color}`}>{!ready || (isLoading && loadedQuery.current === null) ? "—" : stat.value.toLocaleString()}</div>
               </div>
               <div className={`w-11 h-11 rounded-xl ${stat.bg} flex items-center justify-center`}>
                 <stat.icon className={`w-5 h-5 ${stat.color}`} />
@@ -969,13 +808,14 @@ export default function StudentManagementDashboard() {
         </div>
 
         {/* Search & Filter Toolbar */}
-        <div className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm space-y-4">
+        <div className="maya-filters bg-white p-5 rounded-2xl border border-slate-100 shadow-sm space-y-4">
 
           <div className="flex flex-col md:flex-row gap-4 justify-between items-stretch md:items-center">
             <div className="flex-1 relative">
               <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
               <input
                 type="text"
+                aria-label="Search students"
                 placeholder="Search students by name, student ID, admission number, mobile or email..."
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
@@ -1001,7 +841,7 @@ export default function StudentManagementDashboard() {
 
           <div className="flex flex-wrap gap-3 pt-3 border-t border-slate-100 items-center">
             <select
-              value={filterBranch}
+              aria-label="Branch" value={filterBranch}
               onChange={e => setFilterBranch(e.target.value)}
               className="bg-slate-50 border border-slate-200 text-slate-700 text-xs font-bold rounded-xl px-3 py-2 outline-none"
             >
@@ -1012,7 +852,7 @@ export default function StudentManagementDashboard() {
             </select>
 
             <select
-              value={filterCourse}
+              aria-label="Course" value={filterCourse}
               onChange={e => setFilterCourse(e.target.value)}
               className="bg-slate-50 border border-slate-200 text-slate-700 text-xs font-bold rounded-xl px-3 py-2 outline-none"
             >
@@ -1025,7 +865,7 @@ export default function StudentManagementDashboard() {
             </select>
 
             <select
-              value={filterYear}
+              aria-label="Batch" value={filterYear}
               onChange={e => setFilterYear(e.target.value)}
               className="bg-slate-50 border border-slate-200 text-slate-700 text-xs font-bold rounded-xl px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500/20"
             >
@@ -1042,7 +882,7 @@ export default function StudentManagementDashboard() {
             </select>
 
             <select
-              value={filterSemester}
+              aria-label="Semester" value={filterSemester}
               onChange={e => setFilterSemester(e.target.value)}
               className="bg-slate-50 border border-slate-200 text-slate-700 text-xs font-bold rounded-xl px-3 py-2 outline-none"
             >
@@ -1053,7 +893,7 @@ export default function StudentManagementDashboard() {
             </select>
 
             <select
-              value={filterFeeStatus}
+              aria-label="Fee status" value={filterFeeStatus}
               onChange={e => setFilterFeeStatus(e.target.value)}
               className="bg-slate-50 border border-slate-200 text-slate-700 text-xs font-bold rounded-xl px-3 py-2 outline-none"
             >
@@ -1085,13 +925,17 @@ export default function StudentManagementDashboard() {
             )}
 
             <div className="ml-auto text-xs font-bold text-slate-400">
-              Showing {filteredStudents.length} of {students.length} students
+              {isLoading ? "Loading…" : `${matched.toLocaleString()} of ${stats.total.toLocaleString()} students`}
             </div>
           </div>
         </div>
 
         {/* SKELETON LAYOUT LOADING STATE */}
-        {isLoading ? (
+        {error ? (
+          <div role="alert" className="rounded-xl bg-white p-6">
+            Unable to load student records. <button className="text-blue-700 underline" onClick={() => fetchData(true)}>Try again</button>
+          </div>
+        ) : isLoading ? (
           <div className="space-y-6">
             <span className="sr-only" role="status">Loading student records</span>
             {/* View Mode specific skeletons */}
@@ -1185,7 +1029,7 @@ export default function StudentManagementDashboard() {
               </div>
             )}
           </div>
-        ) : filteredStudents.length === 0 ? (
+        ) : matched === 0 ? (
           <div className="bg-white rounded-2xl border border-slate-100 p-16 text-center shadow-sm">
             <Shield className="w-12 h-12 text-slate-300 mx-auto mb-4" />
             <h3 className="text-lg font-black text-slate-800">No Students Found</h3>
@@ -1222,7 +1066,7 @@ export default function StudentManagementDashboard() {
                     {/* Courses in this branch */}
                     <div className="space-y-4">
                       {branch.courses.map((course: any) => {
-                        const isExpanded = expandedCourses[course._id] ?? true;
+                        const isExpanded = expandedCourses[course._id] ?? false;
 
                         return (
                           <div key={course._id} className="bg-slate-50/70 rounded-2xl border border-slate-200/80 overflow-hidden">
@@ -1237,7 +1081,7 @@ export default function StudentManagementDashboard() {
                                   </span>
                                 </div>
                                 <div className="text-xs font-semibold text-slate-400 mt-0.5">
-                                  {course.duration || 4} Years ({course.totalSemesters || 8} Semesters) • {course.enrolledStudents.length} Students Enrolled
+                                  {course.duration || 4} Years ({course.totalSemesters || 8} Semesters) • {groups[course._id] ?? 0} Students Enrolled
                                 </div>
                               </div>
 
@@ -1254,10 +1098,11 @@ export default function StudentManagementDashboard() {
                                 </div>
 
                                 <button
+                                  aria-expanded={isExpanded}
                                   onClick={() => setExpandedCourses(prev => ({ ...prev, [course._id]: !isExpanded }))}
                                   className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs rounded-xl shadow-md transition-all flex items-center gap-1.5"
                                 >
-                                  <span>{isExpanded ? "Hide" : "Show"} Students ({course.enrolledStudents.length})</span>
+                                  <span>{isExpanded ? "Hide" : "Show"} Students ({groups[course._id] ?? 0})</span>
                                   {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                                 </button>
                               </div>
@@ -1294,7 +1139,7 @@ export default function StudentManagementDashboard() {
                                               key={student._id}
                                               initial={{ opacity: 0, x: -10 }}
                                               animate={{ opacity: 1, x: 0 }}
-                                              transition={{ delay: Math.min(idx * 0.03, 0.6), duration: 0.25 }}
+                                              transition={{ duration: 0.1 }}
                                               className="hover:bg-indigo-50/40 transition-colors"
                                             >
                                               <td className="py-3 px-4">
@@ -1361,7 +1206,7 @@ export default function StudentManagementDashboard() {
                                                     </button>
                                                   )}
 
-                                                  <Link href={getStudentProfileUrl(student._id)}>
+                                                  <Link prefetch={false} href={getStudentProfileUrl(student._id)}>
                                                     <button title="View Detail Profile" className="p-1 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-lg text-xs">
                                                       <Eye className="w-3 h-3" />
                                                     </button>
@@ -1401,7 +1246,7 @@ export default function StudentManagementDashboard() {
                   show: {
                     opacity: 1,
                     transition: {
-                      staggerChildren: 0.035,
+                      staggerChildren: 0,
                       delayChildren: 0.02
                     }
                   }
@@ -1439,7 +1284,7 @@ export default function StudentManagementDashboard() {
                               <div className="w-12 h-12 rounded-2xl bg-indigo-50 border border-indigo-100 flex items-center justify-center font-black text-indigo-700 text-sm shrink-0 overflow-hidden shadow-xs">
                                 {student.profilePhoto || student.documents?.studentPhoto ? (
                                   <img
-                                    src={student.profilePhoto || student.documents?.studentPhoto}
+                                    loading="lazy" decoding="async" src={student.profilePhoto || student.documents?.studentPhoto}
                                     alt=""
                                     className="w-full h-full object-cover"
                                   />
@@ -1538,7 +1383,7 @@ export default function StudentManagementDashboard() {
                           </button>
                         )}
 
-                        <Link href={`/dashboard/students/${student._id}`}>
+                        <Link prefetch={false} href={`/dashboard/students/${student._id}`}>
                           <button title="View Details" className="p-2 bg-slate-100 hover:bg-indigo-50 text-slate-600 hover:text-indigo-600 rounded-xl text-xs transition-colors">
                             <Eye className="w-3.5 h-3.5" />
                           </button>
@@ -1592,7 +1437,7 @@ export default function StudentManagementDashboard() {
                               initial={{ opacity: 0, x: -16, y: 8 }}
                               animate={{ opacity: 1, x: 0, y: 0 }}
                               transition={{
-                                delay: Math.min((index % 24) * 0.035, 0.75),
+                                delay: 0,
                                 duration: 0.28,
                                 ease: [0.22, 1, 0.36, 1]
                               }}
@@ -1607,7 +1452,7 @@ export default function StudentManagementDashboard() {
                                   <div className="w-9 h-9 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center font-black text-indigo-700 text-xs shrink-0 overflow-hidden shadow-xs">
                                     {student.profilePhoto || student.documents?.studentPhoto ? (
                                       <img
-                                        src={student.profilePhoto || student.documents?.studentPhoto}
+                                        loading="lazy" decoding="async" src={student.profilePhoto || student.documents?.studentPhoto}
                                         alt=""
                                         className="w-full h-full object-cover"
                                       />
@@ -1679,7 +1524,7 @@ export default function StudentManagementDashboard() {
                                     </button>
                                   )}
 
-                                  <Link href={getStudentProfileUrl(student._id)}>
+                                  <Link prefetch={false} href={getStudentProfileUrl(student._id)}>
                                     <button title="View Detail Profile" className="p-1.5 bg-indigo-50 hover:bg-indigo-600 text-indigo-700 hover:text-white rounded-lg transition-colors">
                                       <Eye className="w-3.5 h-3.5" />
                                     </button>
@@ -1716,7 +1561,7 @@ export default function StudentManagementDashboard() {
                         initial={{ opacity: 0, y: 18 }}
                         animate={{ opacity: 1, y: 0 }}
                         transition={{
-                          delay: Math.min((index % 24) * 0.035, 0.75),
+                          delay: 0,
                           duration: 0.26
                         }}
                         className="bg-white rounded-2xl border border-slate-100 shadow-sm p-4 space-y-3 relative overflow-hidden"
@@ -1727,7 +1572,7 @@ export default function StudentManagementDashboard() {
                               <div className="w-10 h-10 rounded-xl bg-indigo-50 border border-indigo-100 flex items-center justify-center font-black text-indigo-700 text-xs shrink-0 overflow-hidden shadow-xs">
                                 {student.profilePhoto || student.documents?.studentPhoto ? (
                                   <img
-                                    src={student.profilePhoto || student.documents?.studentPhoto}
+                                    loading="lazy" decoding="async" src={student.profilePhoto || student.documents?.studentPhoto}
                                     alt=""
                                     className="w-full h-full object-cover"
                                   />
@@ -1779,7 +1624,7 @@ export default function StudentManagementDashboard() {
                         </div>
 
                         <div className="pt-2 flex items-center gap-2">
-                          <Link href={getStudentProfileUrl(student._id)} className="flex-1">
+                          <Link prefetch={false} href={getStudentProfileUrl(student._id)} className="flex-1">
                             <button className="w-full py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold rounded-xl text-xs flex items-center justify-center gap-1">
                               <Eye className="w-3.5 h-3.5" /> View Profile
                             </button>
@@ -1810,44 +1655,44 @@ export default function StudentManagementDashboard() {
             )}
 
             {/* LAZY LOADING PROGRESS & CONTROLS */}
-            {viewMode !== "branch_course" && filteredStudents.length > 0 && (
+            {viewMode !== "branch_course" && matched > 0 && (
               <div className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-4 mt-6">
                 <div className="flex items-center gap-3">
                   <div className="text-xs font-bold text-slate-500">
                     Showing <span className="font-black text-slate-900">{displayedStudents.length}</span> of{" "}
-                    <span className="font-black text-slate-900">{filteredStudents.length}</span> students
+                    <span className="font-black text-slate-900">{matched}</span> students
                   </div>
                   <div className="w-32 bg-slate-100 rounded-full h-2 overflow-hidden">
                     <div
                       className="bg-indigo-600 h-2 rounded-full transition-all duration-300"
-                      style={{ width: `${Math.min(100, Math.round((displayedStudents.length / (filteredStudents.length || 1)) * 100))}%` }}
+                      style={{ width: `${Math.min(100, Math.round((displayedStudents.length / (matched || 1)) * 100))}%` }}
                     />
                   </div>
                   <span className="text-[11px] font-black text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-100">
-                    {Math.min(100, Math.round((displayedStudents.length / (filteredStudents.length || 1)) * 100))}%
+                    {Math.min(100, Math.round((displayedStudents.length / (matched || 1)) * 100))}%
                   </span>
                 </div>
 
                 <div className="flex items-center gap-2">
-                  {visibleCount < filteredStudents.length ? (
+                  {visibleCount < matched ? (
                     <>
                       <button
-                        onClick={() => setVisibleCount(prev => Math.min(prev + 24, filteredStudents.length))}
+                        onClick={() => setVisibleCount(prev => Math.min(prev + 24, matched))}
                         className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-black rounded-xl shadow-md shadow-indigo-600/20 transition-all flex items-center gap-1.5"
                       >
                         <Zap className="w-3.5 h-3.5" />
                         Load Next 24 Students
                       </button>
                       <button
-                        onClick={() => setVisibleCount(filteredStudents.length)}
+                        onClick={() => setVisibleCount(matched)}
                         className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition-all"
                       >
-                        Show All ({filteredStudents.length})
+                        Show All ({matched})
                       </button>
                     </>
                   ) : (
                     <span className="text-xs font-bold text-emerald-600 flex items-center gap-1.5 bg-emerald-50 px-3.5 py-2 rounded-xl border border-emerald-100">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600" /> All {filteredStudents.length} Students Loaded
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600" /> All {matched} Students Loaded
                     </span>
                   )}
                 </div>
@@ -1855,7 +1700,7 @@ export default function StudentManagementDashboard() {
             )}
 
             {/* Infinite Scroll Sentinel for Lazy Loading */}
-            {viewMode !== "branch_course" && visibleCount < filteredStudents.length && (
+            {viewMode !== "branch_course" && visibleCount < matched && (
               <div ref={observerTarget} className="h-12 flex items-center justify-center py-4">
                 <div className="flex items-center gap-2 text-xs font-bold text-slate-400">
                   <Loader2 className="w-4 h-4 animate-spin text-indigo-500" />

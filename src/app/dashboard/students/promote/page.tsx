@@ -34,7 +34,7 @@ export default function BatchPromotePage() {
     Promise.all([
       fetch("/api/branches").then(res => res.json()),
       fetch("/api/courses").then(res => res.json()),
-      fetch("/api/students").then(res => res.json())
+      fetch("/api/students?view=sessions").then(res => res.json())
     ]).then(([branchesData, coursesData, studentsData]) => {
       setBranches(Array.isArray(branchesData) ? branchesData : []);
       setCourses(Array.isArray(coursesData) ? coursesData : []);
@@ -67,7 +67,7 @@ export default function BatchPromotePage() {
       if (formData.sessionYear) queryParams.append("sessionYear", formData.sessionYear);
       if (formData.selectedSemester) queryParams.append("selectedSemester", formData.selectedSemester);
 
-      const res = await fetch(`/api/students?${queryParams.toString()}`);
+      const res = await fetch(`/api/students?view=picker&${queryParams.toString()}`);
       if (res.ok) {
         const data = await res.json();
         setPreviewStudents(data);

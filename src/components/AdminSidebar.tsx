@@ -21,7 +21,7 @@ import {
   LogOut,
   Database
 } from "lucide-react";
-import { useRouter } from "next/navigation";
+
 
 export const menuItems = [
   { section: "MAIN MENU", items: [
@@ -40,7 +40,7 @@ export const menuItems = [
     { name: "Finance & Fees", path: "/dashboard/finance", icon: CreditCard },
     { name: "User Management", path: "/dashboard/users", icon: Users },
     { name: "Student Records", path: "/dashboard/students", icon: UserCheck },
-    { name: "Database Seed Hub", path: "/dashboard/seed-data", icon: Database },
+    { name: "Data center", path: "/dashboard/seed-data", icon: Database },
     { name: "Library Control", path: "/dashboard/library", icon: Library },
     { name: "Notice Board", path: "/dashboard/notices", icon: MessageSquare },
     { name: "Leave Management", path: "/dashboard/leaves", icon: FileText },
@@ -54,7 +54,7 @@ export const menuItems = [
 
 export default function AdminSidebar() {
   const pathname = usePathname();
-  const router = useRouter();
+
 
   const handleLogout = async () => {
     try {
@@ -75,7 +75,7 @@ export default function AdminSidebar() {
         </div>
         <div className="flex flex-col">
           <span className="font-bold text-slate-900 text-lg leading-tight uppercase tracking-wide">Maya ERP</span>
-          <span className="text-[9px] font-medium text-slate-400 tracking-[0.2em] uppercase mt-0.5">Education</span>
+          <span className="text-[9px] font-medium text-slate-400 tracking-[0.2em] uppercase mt-0.5">Administration</span>
         </div>
       </div>
 
@@ -93,7 +93,7 @@ export default function AdminSidebar() {
 
                 return (
                   <li key={item.path}>
-                    <Link href={item.path} aria-current={isActive ? "page" : undefined}>
+                    <Link prefetch={item.path === "/dashboard/students" || item.path === "/dashboard" ? null : false} href={item.path} aria-current={isActive ? "page" : undefined}>
                       <div className={`flex items-center gap-4 px-4 py-3 mx-2 rounded-xl transition-all duration-200 ${isActive ? "bg-blue-100 text-blue-800" : "text-slate-600 hover:text-blue-800 hover:bg-white/80"}`}>
                         <Icon className={`w-5 h-5 ${isActive ? "text-blue-700" : "text-slate-500"}`} />
                         <span className={`text-sm ${isActive ? "font-bold" : "font-medium"}`}>

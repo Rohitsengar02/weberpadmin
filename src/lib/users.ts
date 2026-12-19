@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import jwt from "jsonwebtoken";
-import { query } from "./postgres";
+import { readQuery as query } from "./postgres";
 import { delCache, delCachePattern } from "./redis";
 
 export const userFields = `id AS "_id", id, email, role, first_name AS "firstName",

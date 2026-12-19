@@ -22,6 +22,18 @@ Browser → authenticated Next.js handler → parameterized SQL → pooled Neon 
 
 For a mutation, authorize the account and resource on the server, validate the input, write all related rows in one PostgreSQL transaction, then return the committed result. Generate identifiers on the server. Use unique constraints to reject duplicates. For operations that can be retried, such as a payment or a book return, persist a request identifier with the result.
 
+## Hostinger performance design
+
+Caddy forwards HTTPS requests to the Next.js service on the VPS. Short reads use Neon HTTP when the default transport is selected. Explicit transport settings and read-only previews use the pool. Transactions share a pool capped at 12 connections per process. Budget for all replicas together when increasing this limit.
+
+Sign-in reads one user and verifies the password on the server. After an administrator signs in, the browser starts fetching the report during dashboard navigation. One SQL statement assembles the core dashboard metrics. Charts load separately. The student directory returns 48 records on first load and fetches more on demand. Course groups load their members when opened. Fee status filters reconcile historical fee structures before pagination, so those scans can take longer. Finance still loads the active roster for its account calculations.
+
+The first directory page, dashboard report and finance bundle each have a 15-second process cache. Concurrent requests for the same snapshot share the database operation. Manual refresh bypasses that cache. Filtered directory results come directly from PostgreSQL. Routes using Upstash limit their wait for a cache read to 180 ms.
+
+Use one second as a target for the time from a click to the first usable records. Record cold and warm visits separately in the browser Network and Performance panels. The login, report and directory responses include Server-Timing headers. Measure the 95th percentile from the regions where staff use the portal. A slow first visit can include a Neon wake-up or network latency between the VPS and database.
+
+For larger cohorts, measure query plans on a staging copy and introduce cursor pagination and separate finance summaries as needed. Before adding replicas, distribute invalidations after commit as described below. Short-lived snapshots currently expire independently on each process.
+
 ## Data needed for the production cutover
 
 | Feature | Proposed storage and invariant | Reconciliation before switching the route |

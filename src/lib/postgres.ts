@@ -1,5 +1,5 @@
 import { Pool, QueryResult, QueryResultRow } from 'pg';
-import { Pool as NeonPool } from '@neondatabase/serverless';
+import { neon, Pool as NeonPool } from '@neondatabase/serverless';
 
 const useNeonProxy = process.env.POSTGRES_TRANSPORT === 'neon-websocket';
 
@@ -14,20 +14,55 @@ declare global {
 // Neon implements the node-postgres Pool API with its own overload declarations.
 const PoolDriver = useNeonProxy ? (NeonPool as unknown as typeof Pool) : Pool;
 
-// Reuse connection pool in dev to prevent connection exhaustion
-export const pool = globalThis.__pgPool ?? new PoolDriver({
+// Next.js may load the database module separately for each route.
+const existingPool = globalThis.__pgPool;
+export const pool = existingPool ?? new PoolDriver({
   connectionString,
   options: process.env.POSTGRES_READ_ONLY === "1" ? "-c default_transaction_read_only=on" : undefined,
   ssl: useNeonProxy ? undefined : {
     rejectUnauthorized: false
   },
-  max: 20,
-  idleTimeoutMillis: 30000,
+  max: 12,
+  idleTimeoutMillis: 90000,
+  keepAlive: true,
   connectionTimeoutMillis: 10000,
 });
 
-if (process.env.NODE_ENV !== 'production') {
-  globalThis.__pgPool = pool;
+globalThis.__pgPool = pool;
+if (!existingPool) pool.on('error', (error) => console.warn('PostgreSQL idle connection closed', error.message));
+
+// A one-shot Neon read avoids the TCP/TLS/Postgres handshake on cold starts.
+// Keep transactional work and explicit session settings on the normal pool.
+const http = !process.env.POSTGRES_TRANSPORT && process.env.POSTGRES_READ_ONLY !== '1'
+  && URL.canParse(connectionString) && new URL(connectionString).hostname.endsWith('.neon.tech')
+  ? neon(connectionString, { fullResults: true }) : null;
+
+// Batch independent SELECTs into a single HTTP round trip for Neon. Other
+// PostgreSQL deployments use their existing pool, as do explicit transport modes.
+export async function readBatch(statements: string[]) {
+  if (http) {
+    try {
+      return await http.transaction(statements.map(sql => http.query(sql)), {
+        readOnly: true, fullResults: true,
+        fetchOptions: { cache: 'no-store', signal: AbortSignal.timeout(6000) }
+      });
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code) throw error;
+    }
+  }
+  return Promise.all(statements.map(text => query(text)));
+}
+
+export async function readQuery(text: string, values: unknown[] = []) {
+  if (http) {
+    try {
+      return await http.query(text, values, { fetchOptions: { cache: 'no-store', signal: AbortSignal.timeout(4000) } });
+    } catch (error) {
+      // SQL errors must propagate. Only retry connection failures on the pool.
+      if (error instanceof Error && 'code' in error && error.code) throw error;
+    }
+  }
+  return query(text, values);
 }
 
 /**

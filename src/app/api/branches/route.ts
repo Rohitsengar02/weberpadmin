@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { query as pgQuery } from "@/lib/postgres";
+import { readQuery, query as pgQuery } from "@/lib/postgres";
 import { getCache, setCache, delCache, DEFAULT_CACHE_TTL } from "@/lib/redis";
 
 const CACHE_KEY = "master:branches";
@@ -22,7 +22,7 @@ export async function GET(request: Request) {
     }
 
     // 2. Query Neon PostgreSQL directly (No MongoDB)
-    const res = await pgQuery('SELECT * FROM branches ORDER BY created_at DESC');
+    const res = await readQuery('SELECT * FROM branches ORDER BY created_at DESC');
     const branches = res.rows.map(b => ({
       _id: b.id,
       id: b.id,

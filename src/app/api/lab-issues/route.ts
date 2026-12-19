@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { query, getClient } from "@/lib/postgres";
+import { readQuery, query, getClient } from "@/lib/postgres";
 import { getCache, setCache, delCachePattern } from "@/lib/redis";
 import { mapIssueRow } from "@/lib/labMapper";
 
@@ -48,7 +48,7 @@ export async function GET(req: Request) {
 
     sql += ` ORDER BY iss.created_at DESC;`;
 
-    const res = await query(sql, params);
+    const res = await readQuery(sql, params);
     const issues = res.rows.map(mapIssueRow);
 
     await setCache(cacheKey, issues, 300);

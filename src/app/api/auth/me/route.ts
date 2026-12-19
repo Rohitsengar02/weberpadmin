@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import jwt from 'jsonwebtoken';
-import { query as pgQuery } from '@/lib/postgres';
+import { readQuery as pgQuery } from '@/lib/postgres';
 import { cookies } from 'next/headers';
 
 export const dynamic = 'force-dynamic';

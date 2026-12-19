@@ -180,7 +180,7 @@ export default function CourseDetail() {
       const cUrl = forceRefresh ? `/api/courses/${courseId}?bust=true` : `/api/courses/${courseId}`;
       const [res, stuRes] = await Promise.all([
         fetch(cUrl),
-        fetch(`/api/students?selectedProgram=${courseId}`)
+        fetch(`/api/students?view=picker&selectedProgram=${courseId}`)
       ]);
       const data = await res.json();
       const studentsData = await stuRes.json();

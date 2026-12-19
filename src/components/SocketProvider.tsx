@@ -2,7 +2,7 @@
 
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
-import { io, Socket } from 'socket.io-client';
+import type { Socket } from 'socket.io-client';
 
 const SocketContext = createContext<Socket | null>(null);
 
@@ -24,25 +24,22 @@ export const SocketProvider = ({ children }: { children: React.ReactNode }) => {
     const backendUrl = process.env.NEXT_PUBLIC_API_URL;
     if (!backendUrl) return;
 
-    const socketInstance = io(backendUrl, {
-      transports: ['websocket'],
-      reconnectionAttempts: 3,
-      reconnectionDelay: 2000,
-      timeout: 5000,
-    });
-
-    socketInstance.on('connect', () => {
-      console.log('Connected to Socket.IO server', socketInstance.id);
-    });
-
-    socketInstance.on('disconnect', () => {
-      console.log('Disconnected from Socket.IO server');
-    });
-
-    setSocket(socketInstance);
+    let instance: Socket | undefined;
+    let cancelled = false;
+    import('socket.io-client').then(({ io }) => {
+      if (cancelled) return;
+      instance = io(backendUrl, {
+        transports: ['websocket'],
+        reconnectionAttempts: 3,
+        reconnectionDelay: 2000,
+        timeout: 5000,
+      });
+      setSocket(instance);
+    }).catch(() => console.warn("Live updates unavailable"));
 
     return () => {
-      socketInstance.disconnect();
+      cancelled = true;
+      instance?.disconnect();
       setSocket(null);
     };
   }, [pathname]);

@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import { query as pgQuery } from "@/lib/postgres";
+import { readBatch } from "@/lib/postgres";
 import { mapPgStudents } from "@/lib/studentMapper";
 import { mapPgTransactions, mapPgPayouts } from "@/lib/financeMapper";
-import { getCache, setCache, DEFAULT_CACHE_TTL } from "@/lib/redis";
+import { readSnapshot } from "@/lib/redis";
 import { getStaffDirectory } from "@/lib/staffDirectory";
 
 export const dynamic = 'force-dynamic';
@@ -14,34 +14,23 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const bust = searchParams.get("bust") === "true" || searchParams.get("refresh") === "true";
 
-    // 1. Check Upstash Redis Cache (sub-20ms instant response)
-    if (!bust) {
-      const cachedBundle = await getCache(FINANCE_BUNDLE_CACHE_KEY);
-      if (cachedBundle && typeof cachedBundle === 'object' && cachedBundle.stats) {
-        return NextResponse.json(cachedBundle, {
-          headers: {
-            "X-Cache-Source": "Upstash-Redis",
-            "Cache-Control": "private, no-store"
-          }
-        });
-      }
-    }
+    const { data, source } = await readSnapshot(FINANCE_BUNDLE_CACHE_KEY, loadFinance, bust);
+    return NextResponse.json(data, {
+      headers: { "X-Cache-Source": source, "Cache-Control": "private, no-store" }
+    });
+  } catch (error) {
+    console.error("Finance load failed", error);
+    return NextResponse.json({ error: "Failed to generate finance bundle" }, { status: 500 });
+  }
+}
 
-    // 2. Fetch all Neon PostgreSQL data in parallel
-    const [
-      branchesRes,
-      coursesRes,
-      studentsRes,
-      txnsRes,
-      payoutsRes,
-      categoriesRes,
-      alertsRes,
-      txnSumRes,
-      stuCountRes,
-      staffList
-    ] = await Promise.all([
-      pgQuery('SELECT * FROM branches ORDER BY created_at DESC'),
-      pgQuery(`
+async function loadFinance() {
+    const [[
+      branchesRes, coursesRes, studentsRes, txnsRes, payoutsRes,
+      categoriesRes, alertsRes, txnSumRes
+    ], staffList] = await Promise.all([readBatch([
+      'SELECT * FROM branches ORDER BY created_at DESC',
+      `
         SELECT 
           c.*,
           b.name as branch_name,
@@ -49,10 +38,14 @@ export async function GET(request: Request) {
         FROM courses c
         LEFT JOIN branches b ON c.branch_id = b.id
         ORDER BY c.created_at DESC
-      `),
-      pgQuery(`
+      `,
+      `
         SELECT 
-          s.*,
+          s.id, s.student_id, s.enrollment_number, s.admission_number, s.first_name, s.middle_name,
+          s.last_name, s.email, s.mobile, s.parent_mobile, s.address, s.selected_branch, s.selected_program,
+          s.selected_semester, s.selected_section, s.batch, s.course_year, s.admission_year, s.session_year,
+          s.fees, s.total_fee, s.paid_fee, s.fee_balance, s.fee_status, s.status, s.student_status,
+          coalesce(nullif(s.father_name, ''), s.documents->>'fatherName', s.documents->>'father_name') AS father_name,
           b.name as branch_name,
           b.code as branch_code,
           c.name as course_name,
@@ -64,8 +57,8 @@ export async function GET(request: Request) {
         LEFT JOIN courses c ON s.selected_program = c.id
         WHERE s.student_status = 'Active'
         ORDER BY s.first_name ASC
-      `),
-      pgQuery(`
+      `,
+      `
         SELECT 
           t.*,
           s.first_name as student_first_name,
@@ -86,19 +79,17 @@ export async function GET(request: Request) {
         LEFT JOIN courses c ON t.course_id = c.id
         ORDER BY t.payment_date DESC, t.created_at DESC
         LIMIT 250
-      `),
-      pgQuery(`
+      `,
+      `
         SELECT p.*
         FROM payouts p
         ORDER BY p.payment_date DESC, p.created_at DESC
         LIMIT 100
-      `),
-      pgQuery('SELECT * FROM fee_categories ORDER BY is_mandatory DESC, name ASC'),
-      pgQuery('SELECT * FROM fee_alerts ORDER BY created_at DESC LIMIT 50'),
-      pgQuery("SELECT COALESCE(SUM(amount), 0) as total FROM fee_transactions WHERE status = 'Completed'"),
-      pgQuery("SELECT COUNT(*) as count FROM students WHERE student_status = 'Active'"),
-      getStaffDirectory()
-    ]);
+      `,
+      'SELECT * FROM fee_categories ORDER BY is_mandatory DESC, name ASC',
+      'SELECT * FROM fee_alerts ORDER BY created_at DESC LIMIT 50',
+      "SELECT COALESCE(SUM(amount), 0) as total FROM fee_transactions WHERE status = 'Completed'",
+    ]), getStaffDirectory()]);
 
     // Format Branches
     const branches = branchesRes.rows.map(b => ({
@@ -136,7 +127,18 @@ export async function GET(request: Request) {
     }));
 
     // Format Students
-    const students = mapPgStudents(studentsRes.rows);
+    const students = mapPgStudents(studentsRes.rows).map(s => ({
+      _id: s.id, id: s.id, studentId: s.studentId, enrollmentNumber: s.enrollmentNumber,
+      admissionNumber: s.admissionNumber, name: s.name, firstName: s.firstName,
+      middleName: s.middleName, lastName: s.lastName, fatherName: s.fatherName,
+      email: s.email, mobile: s.mobile, parentMobile: s.parentMobile, address: s.address,
+      selectedBranch: s.selectedBranch, selectedProgram: s.selectedProgram, courseName: s.courseName,
+      courseCode: s.courseCode, branchName: s.branchName, branchCode: s.branchCode,
+      selectedSemester: s.selectedSemester, selectedSection: s.selectedSection,
+      sessionYear: s.sessionYear, admissionYear: s.admissionYear, courseYear: s.courseYear,
+      batch: s.batch, courseDuration: s.courseDuration, studentStatus: s.studentStatus,
+      fees: s.fees, totalFee: s.totalFee, paidFee: s.paidFee, feeBalance: s.feeBalance, feeStatus: s.feeStatus
+    }));
 
     // Format Transactions
     const transactions = mapPgTransactions(txnsRes.rows);
@@ -161,12 +163,7 @@ export async function GET(request: Request) {
 
     // Compute Stats
     const totalCollected = Number(txnSumRes.rows[0]?.total) || 0;
-    const activeStudentCount = parseInt(stuCountRes.rows[0]?.count || "0", 10);
-
-    const courseFeeMap = new Map<string, number>();
-    for (const c of courses) {
-      courseFeeMap.set(c.id, c.tuitionFee);
-    }
+    const activeStudentCount = students.length;
 
     let totalReceivable = 0;
     for (const s of students) {
@@ -235,7 +232,7 @@ export async function GET(request: Request) {
       defaulters: defaulters.slice(0, 50)
     };
 
-    const bundle = {
+    return {
       stats,
       transactions,
       payouts,
@@ -247,19 +244,4 @@ export async function GET(request: Request) {
       alertsData,
       timestamp: Date.now()
     };
-
-    // 3. Cache the full master bundle in Redis (30 min TTL)
-    await setCache(FINANCE_BUNDLE_CACHE_KEY, bundle, DEFAULT_CACHE_TTL);
-
-    return NextResponse.json(bundle, {
-      headers: {
-        "X-Cache-Source": "Neon-PostgreSQL",
-        "Cache-Control": "private, no-store"
-      }
-    });
-
-  } catch (error: any) {
-    console.error("GET /api/finance/bundle error:", error);
-    return NextResponse.json({ error: error.message || "Failed to generate finance bundle" }, { status: 500 });
-  }
 }

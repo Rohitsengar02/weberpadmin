@@ -101,7 +101,7 @@ export default function AcademicManagement() {
 
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [cacheSource, setCacheSource] = useState("Neon PostgreSQL (Warmed)");
+
   const [activeTab, setActiveTab] = useState<"branches" | "courses">("branches");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedBranchFilter, setSelectedBranchFilter] = useState("All");
@@ -134,16 +134,9 @@ export default function AcademicManagement() {
       const [bRes, cRes, sRes, fRes] = await Promise.all([
         fetch(bUrl),
         fetch(cUrl),
-        fetch("/api/students"),
+        fetch("/api/students?view=enrollment"),
         fetch("/api/faculty")
       ]);
-
-      const source = cRes.headers.get("X-Cache-Source") || "Neon-PostgreSQL";
-      if (source.includes("Redis")) {
-        setCacheSource("⚡ Redis In-Memory (sub-10ms)");
-      } else {
-        setCacheSource("Neon PostgreSQL (Warmed)");
-      }
 
       const bData = await bRes.json();
       const cData = await cRes.json();
@@ -176,8 +169,6 @@ export default function AcademicManagement() {
       try {
         const cachedBranches = localStorage.getItem("maya_academics_branches_cache") || sessionStorage.getItem("maya_academics_branches_cache");
         const cachedCourses = localStorage.getItem("maya_academics_courses_cache") || sessionStorage.getItem("maya_academics_courses_cache");
-        const cachedStudents = localStorage.getItem("mayacollage_students_cache") || sessionStorage.getItem("mayacollage_students_cache");
-
         let hasData = false;
         if (cachedBranches) {
           const parsed = JSON.parse(cachedBranches);
@@ -193,13 +184,9 @@ export default function AcademicManagement() {
             hasData = true;
           }
         }
-        if (cachedStudents) {
-          try { setStudents(JSON.parse(cachedStudents)); } catch (_) {}
-        }
-
         if (hasData) {
           setIsLoading(false);
-          setCacheSource("⚡ Local Cache (0ms Instant)");
+
         }
       } catch (e) {
         console.warn("Academics local cache read error:", e);
@@ -237,7 +224,7 @@ export default function AcademicManagement() {
   const stats = [
     { title: "Total Branches", value: branches.length.toString(), icon: Building2, color: "text-rose-600", bg: "bg-rose-50", badge: "Active Faculties" },
     { title: "Total Courses", value: courses.length.toString(), icon: BookOpen, color: "text-blue-600", bg: "bg-blue-50", badge: "Degrees & Diplomas" },
-    { title: "Total Students", value: students.length.toString(), icon: Users, color: "text-emerald-600", bg: "bg-emerald-50", badge: "Live Enrolled" },
+    { title: "Total Students", value: students.reduce((sum, row) => sum + row.count, 0).toLocaleString(), icon: Users, color: "text-emerald-600", bg: "bg-emerald-50", badge: "Live Enrolled" },
     { title: "Faculty Members", value: faculty.length.toString(), icon: GraduationCap, color: "text-purple-600", bg: "bg-purple-50", badge: "Professors & Staff" },
   ];
 
@@ -252,14 +239,6 @@ export default function AcademicManagement() {
         <div>
           <div className="flex items-center gap-3">
             <h1 className="text-3xl font-black tracking-tight text-slate-900">Academic Hub</h1>
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-emerald-50 text-emerald-700 text-xs font-black rounded-full border border-emerald-200">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-              <span>Neon PostgreSQL</span>
-            </span>
-            <span className="inline-flex items-center gap-1 px-3 py-1 bg-amber-50 text-amber-800 text-xs font-black rounded-full border border-amber-200">
-              <Zap className="w-3.5 h-3.5 text-amber-600 fill-amber-500" />
-              <span>{cacheSource}</span>
-            </span>
             <button
               onClick={() => fetchData(true)}
               disabled={isRefreshing}
@@ -396,7 +375,7 @@ export default function AcademicManagement() {
                     const sbid = typeof s.selectedBranch === 'object' ? s.selectedBranch?._id : s.selectedBranch;
                     return sbid === branch._id;
                   });
-                  const enrolledCount = branchStudents.length;
+                  const enrolledCount = branchStudents.reduce((sum, row) => sum + row.count, 0);
                   
                   return (
                     <motion.div
@@ -487,7 +466,7 @@ export default function AcademicManagement() {
                   const enrolledCount = students.filter(s => {
                     const spid = typeof s.selectedProgram === 'object' ? s.selectedProgram?._id : s.selectedProgram;
                     return spid === course._id;
-                  }).length;
+                  }).reduce((sum, row) => sum + row.count, 0);
                   const themeColor = branchObj?.colorHex || "#4F46E5";
 
                   return (

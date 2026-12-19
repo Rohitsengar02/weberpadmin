@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { query as pgQuery } from "@/lib/postgres";
+import { readQuery, query as pgQuery } from "@/lib/postgres";
 import { mapPgStudents, mapPgStudent } from "@/lib/studentMapper";
 import { getCache, setCache, delCachePattern, DEFAULT_CACHE_TTL } from "@/lib/redis";
 import crypto from "crypto";
@@ -17,19 +17,6 @@ export async function GET(request: Request) {
     cacheSearchParams.delete("bust");
     const queryString = cacheSearchParams.toString() || 'all';
     const cacheKey = `students:list:${queryString}`;
-
-    // 1. Check Upstash Redis cache (unless manual bust requested)
-    if (!bustCache) {
-      const cachedStudents = await getCache(cacheKey);
-      if (cachedStudents) {
-        return NextResponse.json(cachedStudents, {
-          headers: {
-            'X-Cache-Source': 'Upstash-Redis',
-            'X-Database': 'Neon-PostgreSQL'
-          }
-        });
-      }
-    }
 
     const selectedProgram = searchParams.get("selectedProgram");
     const selectedBranch = searchParams.get("selectedBranch");
@@ -103,9 +90,51 @@ export async function GET(request: Request) {
     const whereSQL = whereClauses.length > 0 ? `WHERE ${whereClauses.join(' AND ')}` : '';
 
     if (countOnly) {
-      const countRes = await pgQuery(`SELECT COUNT(*) FROM students s ${whereSQL}`, values);
+      const countRes = await readQuery(`SELECT COUNT(*) FROM students s ${whereSQL}`, values);
       const count = Number(countRes.rows[0]?.count) || 0;
       return NextResponse.json({ count });
+    }
+
+    // Select only fields used by each picker. Joining the transaction ledger or
+    // loading files and fee histories for these views wastes most of the response.
+    const view = searchParams.get("view");
+    if (view === "enrollment") {
+      const { rows } = await readQuery(`
+        SELECT selected_branch AS "selectedBranch", selected_program AS "selectedProgram",
+               count(*)::int AS count FROM students s ${whereSQL} GROUP BY 1, 2
+      `, values);
+      return NextResponse.json(rows);
+    }
+    if (view === "sessions") {
+      const { rows } = await readQuery(`
+        SELECT DISTINCT coalesce(nullif(session_year, ''), batch) AS "sessionYear"
+        FROM students s ${whereSQL} ORDER BY 1 DESC
+      `, values);
+      return NextResponse.json(rows);
+    }
+    if (view === "picker") {
+      const { rows } = await readQuery(`
+        SELECT id AS "_id", id, coalesce(first_name, '') AS "firstName",
+               CASE WHEN lower(trim(last_name)) = 'student' THEN '' ELSE trim(last_name) END AS "lastName",
+               student_id AS "studentId", admission_number AS "admissionNumber",
+               selected_semester AS "selectedSemester", batch, session_year AS "sessionYear",
+               admission_year AS "admissionYear", email, mobile, selected_program AS "selectedProgram"
+        FROM students s ${whereSQL} ORDER BY created_at DESC, id
+      `, values);
+      return NextResponse.json(rows);
+    }
+
+    // 1. Check Upstash Redis cache (unless manual bust requested)
+    if (!bustCache) {
+      const cachedStudents = await getCache(cacheKey);
+      if (cachedStudents) {
+        return NextResponse.json(cachedStudents, {
+          headers: {
+            'X-Cache-Source': 'Upstash-Redis',
+            'X-Database': 'Neon-PostgreSQL'
+          }
+        });
+      }
     }
 
     const sql = `

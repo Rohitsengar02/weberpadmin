@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { query, getClient } from "@/lib/postgres";
+import { readQuery, query, getClient } from "@/lib/postgres";
 import { getCache, setCache, delCachePattern } from "@/lib/redis";
 
 export const dynamic = 'force-dynamic';
@@ -20,7 +20,7 @@ export async function GET(req: Request) {
 
     // If no studentIds provided, return all records for that date
     if (!studentIdsStr) {
-      const res = await query(`
+      const res = await readQuery(`
         SELECT 
           id,
           student_id as "student",
@@ -44,7 +44,7 @@ export async function GET(req: Request) {
     }
 
     // Fetch existing attendance records from PostgreSQL
-    const res = await query(`
+    const res = await readQuery(`
       SELECT 
         student_id as "student",
         status
@@ -58,7 +58,7 @@ export async function GET(req: Request) {
     // Also look up students in PostgreSQL students table if possible
     let studentsInfo: any[] = [];
     try {
-      const sRes = await query(`
+      const sRes = await readQuery(`
         SELECT id, student_id, first_name, last_name, applicant_photo
         FROM students
         WHERE id = ANY($1) OR student_id = ANY($1);
@@ -66,8 +66,13 @@ export async function GET(req: Request) {
       studentsInfo = sRes.rows;
     } catch (_) {}
 
+    const lookup = new Map();
+    for (const student of studentsInfo) {
+      lookup.set(student.id, student);
+      if (student.student_id) lookup.set(student.student_id, student);
+    }
     const result = studentIds.map(sid => {
-      const st = studentsInfo.find(s => s.id === sid || s.student_id === sid);
+      const st = lookup.get(sid);
       const name = st ? `${st.first_name || ''} ${st.last_name || ''}`.trim() : `Student ${sid.substring(0, 5)}`;
       return {
         _id: sid,

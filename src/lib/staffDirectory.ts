@@ -1,9 +1,9 @@
-import { query } from "@/lib/postgres";
+import { readQuery } from "@/lib/postgres";
 import { cachedOrFetch } from "@/lib/redis";
 
 export function getStaffDirectory() {
   return cachedOrFetch("users:staff:pg:v1", async () => {
-    const { rows } = await query(
+    const { rows } = await readQuery(
       `SELECT id AS "_id", id, first_name AS "firstName", last_name AS "lastName",
               email, role, employee_id AS "employeeId"
        FROM users
