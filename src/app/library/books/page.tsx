@@ -48,26 +48,6 @@ export default function BookCatalog() {
     }
   };
 
-  const handleClearAllBooks = async () => {
-    if (!confirm("Are you sure you want to remove ALL books from the library? This will clear the entire book catalog so you can update fresh books.")) return;
-    setIsDeleting(true);
-    try {
-      const res = await fetch("/api/library/books?all=true", { method: "DELETE" });
-      if (res.ok) {
-        setBooks([]);
-        alert("All books have been successfully removed from the library catalog.");
-      } else {
-        const data = await res.json();
-        alert(data.message || "Failed to clear library books");
-      }
-    } catch (err) {
-      console.error(err);
-      alert("Error clearing library catalog");
-    } finally {
-      setIsDeleting(false);
-    }
-  };
-
   const filteredBooks = books.filter(b => 
     b.title?.toLowerCase().includes(search.toLowerCase()) || 
     b.author?.toLowerCase().includes(search.toLowerCase()) ||
@@ -100,18 +80,6 @@ export default function BookCatalog() {
             />
           </div>
 
-          {books.length > 0 && (
-            <button
-              onClick={handleClearAllBooks}
-              disabled={isDeleting}
-              className="px-4 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold rounded-xl border border-rose-200 transition-all flex items-center gap-1.5 text-sm disabled:opacity-50"
-              title="Remove all books from library"
-            >
-              {isDeleting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
-              Clear All
-            </button>
-          )}
-
           <button 
             onClick={() => {
               setEditingBook(null);
@@ -136,7 +104,7 @@ export default function BookCatalog() {
             </div>
             <h3 className="text-2xl font-black text-slate-800">Library Catalog is Empty</h3>
             <p className="text-slate-500 mt-2 max-w-md mx-auto text-sm leading-relaxed">
-              All previous books have been cleared. As the librarian, you can now add and update your catalog with fresh books, ISBNs, quantities, and shelf locations.
+              Add a book or change your search to find a catalog entry.
             </p>
             <div className="mt-6 flex justify-center gap-3">
               <button 
@@ -317,7 +285,7 @@ function AddBookModal({ isOpen, onClose, onSuccess, initialData }: any) {
       const payload: any = {
         ...formData,
         total: Number(formData.total) || 1,
-        available: Math.min(Number(formData.total) || 1, Number(formData.available) || 1),
+        available: Math.min(Number(formData.total) || 1, Number(formData.available) || 0),
         price: Number(formData.price) || 0
       };
 

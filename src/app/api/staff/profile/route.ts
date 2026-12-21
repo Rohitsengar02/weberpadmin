@@ -16,7 +16,12 @@ export async function GET() {
        FROM users u LEFT JOIN LATERAL (
          SELECT subjects,designation,joined_date FROM faculty_assignments WHERE user_id=u.id ORDER BY joined_date,id LIMIT 1
        ) f ON true WHERE u.id=$1`, [user.id]
-    );
+    ).catch(error => {
+      if (error.code !== '42P01') throw error;
+      return query(`SELECT concat_ws(' ',first_name,last_name) AS name,email,phone,department,designation,
+        created_at AS "joinedDate",ARRAY[]::text[] AS subjects,profile_photo AS "profilePhoto"
+        FROM users WHERE id=$1`, [user.id]);
+    });
     return profile ? NextResponse.json({profile}) : NextResponse.json({error:"Profile unavailable"}, {status:404});
   } catch (error) { return domainError(error); }
 }

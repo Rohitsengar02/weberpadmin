@@ -1,3 +1,4 @@
+import { permitsApi, portalFor } from "@/lib/portals";
 import jwt from "jsonwebtoken";
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
@@ -13,51 +14,6 @@ function verifySession(token: string | undefined) {
   } catch {
     return null;
   }
-}
-
-function getDesignatedPortal(role: string): string {
-  const r = (role || '').toLowerCase().trim();
-  if (r === 'admin' || r === 'super admin') return '/dashboard';
-  if (r === 'staff' || r === 'faculty') return '/staff';
-  if (r === 'office' || r === 'accountant') return '/office';
-  if (r === 'library' || r === 'librarian') return '/library';
-  if (r === 'lab' || r === 'lab assistant') return '/lab';
-  if (r === 'student') return '/student';
-  return '/dashboard';
-}
-
-function isPortalAllowed(role: string, pathname: string): boolean {
-  const r = (role || '').toLowerCase().trim();
-  const isAdmin = r === 'admin' || r === 'super admin';
-
-  // Admins can access all portals
-  if (isAdmin) return true;
-
-  if (pathname.startsWith('/dashboard')) {
-    return false; // Only Admin can access main dashboard & user management
-  }
-
-  if (pathname.startsWith('/staff')) {
-    return r === 'staff' || r === 'faculty';
-  }
-
-  if (pathname.startsWith('/library')) {
-    return r === 'library' || r === 'librarian';
-  }
-
-  if (pathname.startsWith('/lab')) {
-    return r === 'lab' || r === 'lab assistant';
-  }
-
-  if (pathname.startsWith('/office')) {
-    return r === 'office' || r === 'accountant';
-  }
-
-  if (pathname.startsWith('/student')) {
-    return r === 'student';
-  }
-
-  return true;
 }
 
 function getLoginRoleForPath(pathname: string): string {
@@ -76,7 +32,7 @@ export function proxy(request: NextRequest) {
   const session = verifySession(request.cookies.get("auth_token")?.value);
   const restrictedDeployment = process.env.WEBADMIN_ADMIN_ONLY === "1";
   const isAdmin = ["admin", "super admin"].includes(session?.role.toLowerCase() || "");
-  if (restrictedDeployment && pathname.startsWith("/backups/") && !isAdmin) {
+  if (pathname.startsWith("/backups/") && !isAdmin) {
     return NextResponse.json({ error: "Access denied" }, { status: 403 });
   }
 
@@ -84,8 +40,8 @@ export function proxy(request: NextRequest) {
     const readRequest = ['GET', 'HEAD', 'OPTIONS'].includes(request.method);
     const sessionRequest = request.method === 'POST' &&
       ['/api/auth/login', '/api/auth/logout'].includes(pathname);
-    if (restrictedDeployment && !sessionRequest && !isAdmin) {
-      return NextResponse.json({ error: "Administrator access required" }, { status: session ? 403 : 401 });
+    if (!sessionRequest && (!session || !permitsApi(session.role, request.nextUrl, request.method) || (restrictedDeployment && !isAdmin))) {
+      return NextResponse.json({ error: "Access denied" }, { status: session ? 403 : 401 });
     }
     if (process.env.POSTGRES_READ_ONLY === '1' && !readRequest && !sessionRequest) {
       return NextResponse.json({ error: 'This production-data preview is read-only.' }, { status: 403 });
@@ -104,11 +60,16 @@ export function proxy(request: NextRequest) {
   }
 
   // Check if role is authorized to access the requested portal
-  if (!isPortalAllowed(userPayload.role, pathname)) {
-    // Redirect user to their own portal
-    const targetPortal = getDesignatedPortal(userPayload.role);
-    const redirectUrl = new URL(targetPortal, request.url);
-    return NextResponse.redirect(redirectUrl);
+  const portal = portalFor(userPayload.role);
+  if (!portal || (restrictedDeployment && !isAdmin)) {
+    return NextResponse.redirect(new URL('/login', request.url));
+  }
+  if (!isAdmin && pathname.split('/')[1] !== portal) {
+    return NextResponse.redirect(new URL('/' + portal, request.url));
+  }
+  if (userPayload.role.trim().toLowerCase() === 'accountant' &&
+      !['/office', '/office/finance', '/office/reports', '/office/settings'].includes(pathname)) {
+    return NextResponse.redirect(new URL('/office/finance', request.url));
   }
 
   return NextResponse.next();

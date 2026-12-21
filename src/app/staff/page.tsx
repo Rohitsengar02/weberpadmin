@@ -101,7 +101,7 @@ export default function StaffDashboard() {
               <p className="text-xs font-bold text-slate-500 uppercase tracking-widest mt-1">Classes Today</p>
             </div>
             <div className="px-6 text-center">
-              <p className="text-3xl font-black text-emerald-600">{data?.notices?.length || 0}</p>
+              <p className="text-3xl font-black text-emerald-600">{data?.notices?.length ?? "—"}</p>
               <p className="text-xs font-bold text-slate-500 uppercase tracking-widest mt-1">New Notices</p>
             </div>
           </div>
@@ -249,7 +249,7 @@ export default function StaffDashboard() {
                   </h4>
                 </div>
               )) : (
-                <p className="text-slate-400 font-medium text-center py-6">No recent announcements.</p>
+                <p className="text-slate-400 font-medium text-center py-6">{data?.notices === null ? "Notice board unavailable" : "No recent announcements."}</p>
               )}
             </div>
             

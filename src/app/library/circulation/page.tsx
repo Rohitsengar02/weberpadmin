@@ -108,12 +108,11 @@ function IssueBookPanel() {
   const [isIssuing, setIsIssuing] = useState(false);
   const [verificationStep, setVerificationStep] = useState(false);
   const [issueId, setIssueId] = useState("");
-  const [otpSent, setOtpSent] = useState("");
   const [enteredOtp, setEnteredOtp] = useState("");
   const [success, setSuccess] = useState(false);
 
   useEffect(() => {
-    fetch("/api/students")
+    fetch("/api/students?view=picker")
       .then(res => res.ok ? res.json() : [])
       .then(data => setStudents(Array.isArray(data) ? data : []))
       .catch(e => console.error(e));
@@ -136,13 +135,17 @@ function IssueBookPanel() {
       const res = await fetch("/api/library/issue", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ student: selectedStudent, book: selectedBook, dueDate })
+        body: JSON.stringify({ studentId: selectedStudent, bookId: selectedBook, dueDate })
       });
       const data = await res.json();
       if (res.ok) {
-        setIssueId(data.issueId);
-        setOtpSent(data.otp);
-        setVerificationStep(true);
+        if (data.issue?.isVerified) {
+          setSuccess(true);
+          setBooks(previous => previous.map(book => book._id === selectedBook ? { ...book, available: book.available - 1 } : book));
+        } else {
+          setIssueId(data.issueId || data.issue?._id);
+          setVerificationStep(true);
+        }
       } else {
         alert(data.message || "Error issuing book");
       }
@@ -239,7 +242,7 @@ function IssueBookPanel() {
             <AlertCircle className="w-8 h-8" />
           </div>
           <h3 className="text-2xl font-black text-slate-900 mb-2">Verify OTP</h3>
-          <p className="text-slate-500 font-medium mb-6">Ask the student for the OTP sent to their device. (For testing: <strong>{otpSent}</strong>)</p>
+          <p className="text-slate-500 font-medium mb-6">Ask the student for the OTP sent to their device.</p>
           <input 
             type="text" 
             placeholder="Enter 6-digit OTP" 

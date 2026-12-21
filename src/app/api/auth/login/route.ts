@@ -1,53 +1,8 @@
+import { portalFor } from "@/lib/portals";
 import { NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { readQuery as pgQuery } from '@/lib/postgres';
-
-function getPortalForRole(role: string): string {
-  const rLower = (role || '').toLowerCase();
-  if (rLower.includes('staff') || rLower.includes('faculty') || rLower.includes('teacher') || rLower.includes('hod')) {
-    return '/staff';
-  }
-  if (rLower.includes('librar')) {
-    return '/library';
-  }
-  if (rLower.includes('lab')) {
-    return '/lab';
-  }
-  if (rLower.includes('office') || rLower.includes('accountant')) {
-    return '/office';
-  }
-  if (rLower.includes('student')) {
-    return '/student';
-  }
-  return '/dashboard';
-}
-
-function isRoleAllowed(userRole: string, requestedRole: string | null | undefined): boolean {
-  if (!requestedRole || requestedRole === 'All') return true;
-  const uRole = (userRole || '').toLowerCase();
-  const req = (requestedRole || '').toLowerCase();
-
-  if (req === 'staff' || req === 'faculty') {
-    return uRole.includes('staff') || uRole.includes('faculty') || uRole.includes('teacher') || uRole.includes('hod');
-  }
-  if (req === 'admin' || req === 'super admin') {
-    return uRole.includes('admin') || uRole.includes('principal');
-  }
-  if (req === 'library' || req === 'librarian') {
-    return uRole.includes('librar');
-  }
-  if (req === 'lab' || req === 'lab assistant') {
-    return uRole.includes('lab');
-  }
-  if (req === 'office') {
-    return uRole.includes('office') || uRole.includes('accountant');
-  }
-  if (req === 'student') {
-    return uRole.includes('student');
-  }
-  return uRole === req;
-}
 
 export async function POST(request: Request) {
   try {
@@ -94,7 +49,8 @@ export async function POST(request: Request) {
     }
 
     // Role Enforcement: check if user's role permits access to the requested role portal
-    if (requestedRole && !isRoleAllowed(user.role, requestedRole)) {
+    if (!portalFor(user.role) || (requestedRole && requestedRole !== 'All' && portalFor(requestedRole) !== portalFor(user.role)) ||
+        (process.env.WEBADMIN_ADMIN_ONLY === '1' && portalFor(user.role) !== 'dashboard')) {
       return NextResponse.json(
         { error: `Access denied: Your account is designated as '${user.role}' and cannot access the '${requestedRole}' gateway.` },
         { status: 403 }
@@ -121,7 +77,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const portal = getPortalForRole(user.role);
+    const portal = '/' + portalFor(user.role);
     const fullName = `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.name || "User";
 
     // Sign JWT
@@ -134,7 +90,7 @@ export async function POST(request: Request) {
         name: fullName,
         employeeId: user.employeeId || ''
       },
-      process.env.JWT_SECRET || 'fallback_secret',
+      process.env.JWT_SECRET!,
       { expiresIn: '7d' }
     );
 

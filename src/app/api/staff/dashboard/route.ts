@@ -18,7 +18,12 @@ export async function GET(req: Request) {
                    WHERE target_type='Class' AND schedule @> jsonb_build_array(jsonb_build_object('slots',
                       jsonb_build_array(jsonb_build_object('facultyUserId',$1::text))))`, [staffId]),
             query(`SELECT id AS "_id",title,description,created_at AS "createdAt"
-                   FROM notices ORDER BY created_at DESC,id LIMIT 3`),
+                   FROM notices WHERE (author_id=$1 OR (student_id IS NULL AND course_id IS NULL AND branch_id IS NULL
+                     AND target_class IN ('All','Staff','Faculty'))) AND (NOT is_scheduled OR scheduled_for<=now())
+                   ORDER BY created_at DESC,id LIMIT 3`, [staffId]).catch(error => {
+                if (error.code === '42P01') return {rows: null};
+                throw error;
+            }),
             query(`SELECT first_name AS "firstName",last_name AS "lastName",profile_photo AS "profilePhoto"
                    FROM users WHERE id=$1`, [staffId])
         ]);

@@ -36,8 +36,8 @@ export default function Circulation() {
       const [issuesRes, itemsRes, studentsRes, staffRes] = await Promise.all([
         fetch("/api/lab-issues"),
         fetch("/api/lab-inventory"),
-        fetch("/api/students"),
-        fetch("/api/staff")
+        fetch("/api/students?view=picker"),
+        fetch("/api/users/staff")
       ]);
       const iData = await issuesRes.json();
       const itData = await itemsRes.json();

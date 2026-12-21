@@ -79,6 +79,7 @@ async function loadReport() {
                    selected_program AS "selectedProgram", status, created_at AS "createdAt"
             FROM applications ORDER BY created_at DESC, id LIMIT 10
           ) t) AS applications,
+          ARRAY(SELECT row_to_json(t) FROM (SELECT status AS name,count(*)::int AS value FROM applications GROUP BY status ORDER BY status) t) AS application_counts,
           to_regclass('notices') IS NOT NULL AS has_notices,
           to_regclass('inquiries') IS NOT NULL AS has_inquiries
     `);
@@ -222,6 +223,7 @@ async function loadReport() {
             totalInquiries: totalInquiries,
             activeLibraryIssues: 0
         },
+        applicationStatusCounts: report.application_counts,
         feeData,
         feeTrendDaily,
         feeTrendMonthly,

@@ -298,3 +298,19 @@ body {
   .maya-directory-stats > div > div > span { font-size:12px; }
   .maya-location strong { max-width:28vw; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 }
+
+.campus-frame {display:grid;grid-template-columns:224px minmax(0,1fr);min-height:100vh;background:#f3f7fd;color:#132e54}
+.campus-frame>aside,.campus-frame dialog {background:#fff;padding:22px 14px;border-right:1px solid #d9e5f5}
+.campus-frame>aside {position:sticky;top:0;height:100dvh;overflow-y:auto}
+.campus-brand {display:flex;align-items:center;gap:12px;color:#123974;padding:2px 8px 22px}
+.campus-brand strong,.campus-brand small {display:block}.campus-brand strong {font-size:20px;letter-spacing:-.04em}.campus-brand small {color:#506888}
+.campus-frame nav a,.campus-frame aside button,.campus-frame dialog button {display:flex;align-items:center;gap:8px;border-radius:10px;padding:9px 12px;font-size:14px}
+.campus-frame nav a {justify-content:space-between;color:#395476;font-weight:550}.campus-frame nav a svg{opacity:.55}
+.campus-frame nav a:hover {background:#eff5ff}.campus-frame nav a[aria-current] {background:#1554cf;color:white}
+.campus-frame aside button {margin-top:16px}.campus-frame>section{min-width:0}
+.campus-toolbar{position:sticky;top:0;z-index:22;display:flex;align-items:center;gap:12px;color:#133264;background:#fffffff5;border-bottom:1px solid #dae5f5;padding:14px clamp(16px,3vw,44px);min-height:54px}
+.campus-toolbar strong{font-size:14px}.campus-toolbar span{color:#8099bb;padding:0 6px}.campus-toolbar small{margin-left:auto}.campus-toolbar button{display:none}
+.campus-content{padding:clamp(12px,2.5vw,36px);max-width:1580px;margin:auto}.campus-content h1{letter-spacing:-.035em}
+.campus-message{background:white;border:1px solid #d8e4f6;border-radius:18px;padding:clamp(20px,4vw,44px);max-width:800px}.campus-message h1{font-size:28px;font-weight:700}.campus-message p{margin:10px 0 18px}.campus-message a{color:#154fb9;text-decoration:underline}
+.campus-frame dialog{margin:0;height:100dvh;max-height:100dvh;width:min(84vw,300px)}.campus-frame dialog::backdrop{background:#0b244a70}
+@media(max-width:880px){.campus-frame{display:block}.campus-frame>aside{display:none}.campus-toolbar button{display:flex}.campus-content{padding:12px}}

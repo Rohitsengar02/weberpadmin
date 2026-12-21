@@ -44,8 +44,8 @@ export default function ReportsLogsDashboard() {
     { title: "Total Students", value: data?.kpis?.totalStudents || 0, icon: Users, color: "text-blue-600", bg: "bg-blue-50" },
     { title: "Total Staff", value: data?.kpis?.totalStaff || 0, icon: UserPlus, color: "text-rose-600", bg: "bg-rose-50" },
     { title: "Total Revenue", value: `₹${(data?.kpis?.totalRevenue || 0).toLocaleString()}`, icon: IndianRupee, color: "text-emerald-600", bg: "bg-emerald-50" },
-    { title: "Total Inquiries", value: data?.kpis?.totalInquiries || 0, icon: MessageSquare, color: "text-purple-600", bg: "bg-purple-50" },
-    { title: "Active Library Loans", value: data?.kpis?.activeLibraryIssues || 0, icon: BookOpen, color: "text-amber-600", bg: "bg-amber-50" },
+    { title: "Total Inquiries", value: data?.kpis?.totalInquiries ?? "—", icon: MessageSquare, color: "text-purple-600", bg: "bg-purple-50" },
+    { title: "Courses", value: data?.kpis?.totalCourses ?? "—", icon: BookOpen, color: "text-amber-600", bg: "bg-amber-50" },
   ];
 
   const getLogIcon = (type: string) => {

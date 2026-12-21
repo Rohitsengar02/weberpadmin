@@ -58,46 +58,13 @@ export default function OfficeDashboard() {
     { title: "Total Students", value: data?.kpis?.totalStudents || 0, icon: Users, color: "text-blue-500", bg: "bg-blue-50", trend: "Real-time" },
     { title: "Revenue", value: `₹${(data?.kpis?.totalRevenue || 0).toLocaleString()}`, icon: TrendingUp, color: "text-emerald-500", bg: "bg-emerald-50", trend: "Real-time" },
     { title: "Total Staff", value: data?.kpis?.totalStaff || 0, icon: CheckCircle2, color: "text-purple-500", bg: "bg-purple-50", trend: "Real-time" },
-    { title: "Active Library Issues", value: data?.kpis?.activeLibraryIssues || 0, icon: Library, color: "text-orange-500", bg: "bg-orange-50", trend: "Real-time" },
+    { title: "Courses", value: data?.kpis?.totalCourses ?? "—", icon: Library, color: "text-orange-500", bg: "bg-orange-50", trend: "Real-time" },
   ];
 
   return (
     <div className="max-w-[1400px] mx-auto p-4 md:p-8 font-sans bg-[#f8f9fa] min-h-screen text-slate-800">
       
-      {/* Header Section */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2">
-            Good morning, Admin <span className="text-2xl">👋</span>
-          </h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Here's what's happening with your office today.
-          </p>
-        </div>
-        
-        <div className="flex items-center gap-4">
-          <button className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 rounded-lg text-sm font-medium text-slate-600 hover:bg-slate-50">
-            <Calendar className="w-4 h-4 text-slate-400" />
-            Today
-            <ChevronDown className="w-4 h-4 text-slate-400 ml-1" />
-          </button>
-          
-          <div className="flex items-center gap-3 ml-2">
-            <button className="p-2 text-slate-400 hover:text-slate-600 transition-colors">
-              <Search className="w-5 h-5" />
-            </button>
-            <div className="relative">
-              <button className="p-2 text-slate-400 hover:text-slate-600 transition-colors">
-                <Bell className="w-5 h-5" />
-              </button>
-              <span className="absolute top-1 right-1 w-2 h-2 bg-blue-500 rounded-full border-2 border-[#f8f9fa]"></span>
-            </div>
-            <div className="w-9 h-9 rounded-full bg-slate-200 overflow-hidden ml-2 cursor-pointer border border-slate-200 flex items-center justify-center font-bold text-slate-500 text-sm">
-              M
-            </div>
-          </div>
-        </div>
-      </div>
+      <h1 className="text-3xl font-bold text-blue-950 mb-6">Office overview</h1>
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
@@ -130,10 +97,7 @@ export default function OfficeDashboard() {
               {loading ? "..." : `₹${(data?.kpis?.totalRevenue || 0).toLocaleString()}`}
             </div>
           </div>
-          <button className="flex items-center gap-2 px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-medium text-slate-600 hover:bg-slate-50">
-            Last 6 Months
-            <ChevronDown className="w-3 h-3 text-slate-400" />
-          </button>
+          <span className="text-sm text-slate-500">Monthly totals</span>
         </div>
         
         <div className="h-[300px] w-full mt-4">
@@ -281,7 +245,7 @@ export default function OfficeDashboard() {
                         <h4 className="text-sm font-bold text-slate-800 mb-1 group-hover:text-blue-600 transition-colors">
                             {app.firstName} {app.lastName}
                         </h4>
-                        <p className="text-xs font-medium text-slate-400">{app.program}</p>
+                        <p className="text-xs font-medium text-slate-400">{app.selectedProgram}</p>
                       </div>
                     </div>
                     <span className={`text-[10px] font-bold px-2 py-1 rounded-full ${
