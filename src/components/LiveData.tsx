@@ -14,7 +14,7 @@ const pageData: Record<string, string[]> = {
   "/dashboard/admissions": ["/api/applications", "/api/courses"],
   "/dashboard/academics": ["/api/branches", "/api/courses", "/api/students?view=enrollment", "/api/faculty"],
   "/dashboard/academics/timetable": ["/api/timetable/list", "/api/branches", "/api/courses", "/api/faculty"],
-  "/dashboard/academics/attendance": ["/api/branches", "/api/courses"],
+  "/dashboard/academics/attendance": ["/api/students?view=picker", "/api/branches", "/api/courses"],
   "/dashboard/users": ["/api/users"],
   "/dashboard/transport": ["/api/transport/buses"],
   "/dashboard/library": ["/api/library/stats", "/api/library/circulation?status=all", "/api/library/books"],

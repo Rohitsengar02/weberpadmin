@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { useDeferredValue, useEffect, useState, useMemo } from "react";
+import { preload } from "react-dom";
 import { 
   Bus, 
   MapPin, 
@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useLiveFetch } from "@/lib/liveData";
+import { useShowMore } from "@/components/ShowMore";
 
 interface RouteStop {
   stationName: string;
@@ -177,6 +178,8 @@ function TransportSkeleton() {
 }
 
 export default function TransportDashboard() {
+  // The browser starts this download while it is still fetching the page's scripts.
+  if (typeof window === "undefined") preload("/api/transport/buses", { as: "fetch", crossOrigin: "anonymous" });
   const [liveFetch, live] = useLiveFetch();
   const [activeTab, setActiveTab] = useState<"fleet" | "students" | "routes">("fleet");
   const [buses, setBuses] = useState<BusFleet[]>([]);
@@ -276,9 +279,10 @@ export default function TransportDashboard() {
     return [];
   };
 
+  // The page stays on screen while records refresh. The skeleton is for the first load only.
   const fetchBuses = async (bustCache = false) => {
+    if (bustCache) setActionLoading(true);
     try {
-      setLoading(true);
       const res = await liveFetch("/api/transport/buses", bustCache);
       if (res.ok) {
         const data = await res.json();
@@ -291,17 +295,20 @@ export default function TransportDashboard() {
       showToast('error', 'Network error connecting to transport database');
     } finally {
       setLoading(false);
+      if (bustCache) setActionLoading(false);
     }
   };
 
   useEffect(() => {
-    if (live) void fetchBuses();
+    void fetchBuses();
   }, [live]);
 
+  // The student list is only for the Assign form, so it waits until the page is ready
   useEffect(() => {
-    fetchBuses();
-    loadStudentsIntoCache(); // Warm up local cache memory in background
-  }, []);
+    if (loading) return;
+    const timer = setTimeout(() => void loadStudentsIntoCache(), 1200);
+    return () => clearTimeout(timer);
+  }, [loading]);
 
   // Seed Demo Buses
   const handleSeedBuses = async () => {
@@ -469,9 +476,10 @@ export default function TransportDashboard() {
   };
 
   // Character-by-character instant suggestions directly from local cache memory (0ms search, 0 DB queries)
+  const directoryQuery = useDeferredValue(studentSearchQuery).trim().toLowerCase();
   const studentSuggestions = useMemo(() => {
     if (!cachedStudents || cachedStudents.length === 0) return [];
-    const q = studentSearchQuery.trim().toLowerCase();
+    const q = directoryQuery;
     
     // If no query typed yet, suggest first 25 students from local cache
     if (!q) {
@@ -493,7 +501,7 @@ export default function TransportDashboard() {
       const haystack = `${name} ${sId} ${adm} ${enr} ${father} ${mob} ${email} ${prog} ${branch}`;
       return tokens.every(tok => haystack.includes(tok));
     }).slice(0, 50);
-  }, [cachedStudents, studentSearchQuery]);
+  }, [cachedStudents, directoryQuery]);
 
   // Fallback search directly against PostgreSQL if user explicitly clicks Search button
   const handleSearchStudent = async () => {
@@ -618,9 +626,13 @@ export default function TransportDashboard() {
     }
   };
 
+  // Typing stays smooth because the lists follow a moment later
+  const fleetQuery = useDeferredValue(fleetSearch).toLowerCase().trim();
+  const commuterQuery = useDeferredValue(studentSearch).toLowerCase().trim();
+
   // High-performance multi-token search algorithm for fleet
   const filteredBuses = useMemo(() => {
-    const rawQuery = fleetSearch.toLowerCase().trim();
+    const rawQuery = fleetQuery;
     const tokens = rawQuery ? rawQuery.split(/\s+/).filter(Boolean) : [];
 
     return buses.filter(b => {
@@ -634,7 +646,7 @@ export default function TransportDashboard() {
 
       return tokens.every(token => haystack.includes(token));
     });
-  }, [buses, fleetSearch, statusFilter]);
+  }, [buses, fleetQuery, statusFilter]);
 
   // All Assigned Students flattened for Student Commuters table
   const allAssignedStudents = useMemo(() => {
@@ -653,7 +665,7 @@ export default function TransportDashboard() {
 
   // High-performance multi-token search algorithm for student commuters
   const filteredStudents = useMemo(() => {
-    const rawQuery = studentSearch.toLowerCase().trim();
+    const rawQuery = commuterQuery;
     const tokens = rawQuery ? rawQuery.split(/\s+/).filter(Boolean) : [];
 
     return allAssignedStudents.filter(({ bus, assignment }) => {
@@ -681,7 +693,8 @@ export default function TransportDashboard() {
 
       return tokens.every(token => haystack.includes(token));
     });
-  }, [allAssignedStudents, studentSearch, selectedBusFilter, paymentFilter]);
+  }, [allAssignedStudents, commuterQuery, selectedBusFilter, paymentFilter]);
+  const [visibleStudents, endOfStudents] = useShowMore(filteredStudents, 40);
 
   // Metrics
   const totalCapacity = buses.reduce((acc, b) => acc + (b.capacity || 0), 0);
@@ -697,16 +710,13 @@ export default function TransportDashboard() {
   }
 
   return (
-    <div className="max-w-7xl mx-auto space-y-8 pb-16 font-sans text-slate-800">
+    <div className="maya-menus max-w-7xl mx-auto space-y-8 pb-16 font-sans text-slate-800">
       
       {/* Toast Notification */}
-      <AnimatePresence>
+      <>
         {toastMessage && (
-          <motion.div 
-            initial={{ opacity: 0, y: -20, scale: 0.95 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -20, scale: 0.95 }}
-            className={`fixed top-6 right-6 z-50 px-5 py-3.5 rounded-2xl shadow-xl flex items-center gap-3 text-sm font-bold border backdrop-blur-md ${
+          <div 
+            className={`maya-enter fixed top-6 right-6 z-50 px-5 py-3.5 rounded-2xl shadow-xl flex items-center gap-3 text-sm font-bold border backdrop-blur-md ${
               toastMessage.type === 'success' ? 'bg-emerald-600 text-white border-emerald-500' :
               toastMessage.type === 'error' ? 'bg-rose-600 text-white border-rose-500' :
               'bg-slate-900 text-white border-slate-700'
@@ -716,15 +726,13 @@ export default function TransportDashboard() {
             {toastMessage.type === 'error' && <AlertCircle className="w-5 h-5 text-rose-200" />}
             {toastMessage.type === 'info' && <Sparkles className="w-5 h-5 text-amber-200" />}
             <span>{toastMessage.text}</span>
-          </motion.div>
+          </div>
         )}
-      </AnimatePresence>
+      </>
 
       {/* Header Banner */}
-      <motion.div 
-        initial={{ opacity: 0, y: 15 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="bg-gradient-to-r from-amber-600 via-orange-500 to-rose-600 rounded-3xl p-8 text-white shadow-xl shadow-amber-900/10 relative overflow-hidden"
+      <div 
+        className="maya-enter bg-gradient-to-r from-amber-600 via-orange-500 to-rose-600 rounded-3xl p-8 text-white shadow-xl shadow-amber-900/10 relative overflow-hidden"
       >
         <div className="absolute right-0 top-0 w-96 h-96 bg-white/10 rounded-full blur-3xl -translate-y-1/2 translate-x-1/3 pointer-events-none"></div>
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
@@ -813,7 +821,7 @@ export default function TransportDashboard() {
             );
           })}
         </div>
-      </motion.div>
+      </div>
 
       {/* KPI Cards Row */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 lg:gap-6">
@@ -882,16 +890,13 @@ export default function TransportDashboard() {
       </div>
 
       {/* WORKSPACE CONTENT */}
-      <AnimatePresence mode="wait">
+      <>
         
         {/* TAB 1: FLEET & ROUTES */}
         {activeTab === "fleet" && (
-          <motion.div
+          <div
             key="fleet"
-            initial={{ opacity: 0, y: 15 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -15 }}
-            className="space-y-6"
+            className="maya-enter space-y-6"
           >
             {/* Search and Filters */}
             <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-[0_8px_30px_rgba(0,0,0,0.03)] flex flex-col md:flex-row gap-4 items-center justify-between">
@@ -932,9 +937,8 @@ export default function TransportDashboard() {
                 const busPaidCount = bus.students?.filter(s => s.paymentStatus === 'Paid').length || 0;
 
                 return (
-                  <motion.div
+                  <div
                     key={bus._id}
-                    layout
                     className="bg-white rounded-3xl p-6 border border-slate-100 shadow-[0_8px_30px_rgba(0,0,0,0.03)] hover:shadow-[0_12px_40px_rgba(0,0,0,0.06)] transition-all flex flex-col justify-between"
                   >
                     <div>
@@ -1012,11 +1016,8 @@ export default function TransportDashboard() {
 
                       {/* Expandable Assigned Students Preview */}
                       {isExpanded && (
-                        <motion.div 
-                          initial={{ opacity: 0, height: 0 }}
-                          animate={{ opacity: 1, height: "auto" }}
-                          exit={{ opacity: 0, height: 0 }}
-                          className="pt-4 border-t border-slate-100 space-y-3"
+                        <div 
+                          className="maya-enter pt-4 border-t border-slate-100 space-y-3"
                         >
                           <div className="flex justify-between items-center">
                             <h4 className="text-xs font-black text-slate-800 uppercase tracking-wider">
@@ -1031,7 +1032,7 @@ export default function TransportDashboard() {
                           </div>
 
                           {assignedCount > 0 ? (
-                            <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                            <div className="space-y-2">
                               {bus.students.map((stObj, idx) => {
                                 const st = stObj.student;
                                 if (!st) return null;
@@ -1073,7 +1074,7 @@ export default function TransportDashboard() {
                           ) : (
                             <p className="text-xs text-slate-400 font-semibold py-2">No students currently assigned to this bus.</p>
                           )}
-                        </motion.div>
+                        </div>
                       )}
                     </div>
 
@@ -1113,7 +1114,7 @@ export default function TransportDashboard() {
                         </button>
                       </div>
                     </div>
-                  </motion.div>
+                  </div>
                 );
               })}
             </div>
@@ -1145,17 +1146,14 @@ export default function TransportDashboard() {
                 </div>
               </div>
             )}
-          </motion.div>
+          </div>
         )}
 
         {/* TAB 2: ASSIGNED STUDENTS & TRANSPORT FEES */}
         {activeTab === "students" && (
-          <motion.div
+          <div
             key="students"
-            initial={{ opacity: 0, y: 15 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -15 }}
-            className="space-y-6"
+            className="maya-enter space-y-6"
           >
             {/* Filter Bar */}
             <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-[0_8px_30px_rgba(0,0,0,0.03)] flex flex-col lg:flex-row gap-4 lg:items-center justify-between">
@@ -1230,7 +1228,7 @@ export default function TransportDashboard() {
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-sm">
                     {filteredStudents.length > 0 ? (
-                      filteredStudents.map(({ bus, assignment }) => {
+                      visibleStudents.map(({ bus, assignment }) => {
                         const st = assignment.student;
                         if (!st) return null;
                         const isPaid = assignment.paymentStatus === 'Paid';
@@ -1336,17 +1334,15 @@ export default function TransportDashboard() {
                 </table>
               </div>
             </div>
-          </motion.div>
+            {endOfStudents}
+          </div>
         )}
 
         {/* TAB 3: ROUTE STOPS & FEE MATRIX */}
         {activeTab === "routes" && (
-          <motion.div
+          <div
             key="routes"
-            initial={{ opacity: 0, y: 15 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -15 }}
-            className="space-y-6"
+            className="maya-enter space-y-6"
           >
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {buses.map((bus) => (
@@ -1382,20 +1378,17 @@ export default function TransportDashboard() {
                 </div>
               ))}
             </div>
-          </motion.div>
+          </div>
         )}
 
-      </AnimatePresence>
+      </>
 
       {/* ADD / EDIT BUS MODAL */}
-      <AnimatePresence>
+      <>
         {showBusModal && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.95, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="bg-white rounded-3xl p-8 max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-slate-100"
+            <div 
+              className="maya-enter bg-white rounded-3xl p-8 max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-slate-100"
             >
               <div className="flex justify-between items-center pb-6 border-b border-slate-100 mb-6">
                 <div>
@@ -1512,7 +1505,7 @@ export default function TransportDashboard() {
                     </button>
                   </div>
 
-                  <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+                  <div className="space-y-2">
                     {busForm.stops.map((stop, sIdx) => (
                       <div key={sIdx} className="flex items-center gap-2">
                         <input 
@@ -1578,20 +1571,17 @@ export default function TransportDashboard() {
                   </button>
                 </div>
               </form>
-            </motion.div>
+            </div>
           </div>
         )}
-      </AnimatePresence>
+      </>
 
       {/* ASSIGN STUDENT TO BUS MODAL (LARGE SCREEN WITH COMPLETE STUDENT DOSSIER) */}
-      <AnimatePresence>
+      <>
         {showAssignModal && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-slate-900/60 backdrop-blur-sm overflow-y-auto">
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.96, y: 15 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.96, y: 15 }}
-              className="bg-white rounded-3xl p-6 sm:p-8 max-w-5xl w-full max-h-[92vh] flex flex-col shadow-2xl border border-slate-100 my-auto overflow-hidden"
+            <div 
+              className="maya-enter bg-white rounded-3xl p-6 sm:p-8 max-w-5xl w-full max-h-[92vh] flex flex-col shadow-2xl border border-slate-100 my-auto overflow-hidden"
             >
               {/* Modal Header */}
               <div className="flex justify-between items-center pb-5 border-b border-slate-100 shrink-0">
@@ -1978,10 +1968,10 @@ export default function TransportDashboard() {
                 </div>
               </div>
 
-            </motion.div>
+            </div>
           </div>
         )}
-      </AnimatePresence>
+      </>
 
     </div>
   );

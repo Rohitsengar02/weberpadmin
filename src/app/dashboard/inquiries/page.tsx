@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { motion } from "framer-motion";
+import { preload } from "react-dom";
 import { 
   MessageSquare,
   Phone,
@@ -13,20 +13,29 @@ import {
   MoreHorizontal
 } from "lucide-react";
 import { useLiveFetch } from "@/lib/liveData";
+import { useShowMore } from "@/components/ShowMore";
 
 export default function InquiriesDashboard() {
+  // The browser starts this download while it is still fetching the page's scripts.
+  if (typeof window === "undefined") preload("/api/inquiries", { as: "fetch", crossOrigin: "anonymous" });
   const [liveFetch, live] = useLiveFetch();
   const [inquiries, setInquiries] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [problem, setProblem] = useState("");
+  const [visibleInquiries, endOfList] = useShowMore(inquiries, 40);
 
   const fetchInquiries = async () => {
     try {
       const res = await liveFetch("/api/inquiries");
       if (res.ok) {
         setInquiries(await res.json());
+        setProblem("");
+      } else {
+        setProblem((await res.json().catch(() => null))?.error || "Please try again.");
       }
     } catch (error) {
       console.error("Failed to fetch inquiries", error);
+      setProblem("Check the connection and try again.");
     } finally {
       setLoading(false);
     }
@@ -36,7 +45,11 @@ export default function InquiriesDashboard() {
     fetchInquiries();
   }, [live]);
 
+  // The new status shows at once and goes back if the server refuses it
   const handleStatusChange = async (id: string, newStatus: string) => {
+    const before = inquiries.find(inquiry => inquiry._id === id)?.status;
+    const show = (status: string) => setInquiries(list => list.map(inquiry => inquiry._id === id ? { ...inquiry, status } : inquiry));
+    show(newStatus);
     try {
       const res = await fetch(`/api/inquiries/${id}/status`, {
         method: 'PATCH',
@@ -45,9 +58,14 @@ export default function InquiriesDashboard() {
       });
       if (res.ok) {
         fetchInquiries(); // Refresh the list
+      } else {
+        show(before);
+        alert("The status could not be saved. Please try again.");
       }
     } catch (error) {
       console.error("Failed to update status", error);
+      show(before);
+      alert("The status could not be saved. Please try again.");
     }
   };
 
@@ -65,12 +83,6 @@ export default function InquiriesDashboard() {
     }
   };
 
-  if (loading) {
-    return <div className="flex justify-center items-center h-full min-h-[400px]">
-      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-rose-600"></div>
-    </div>;
-  }
-
   const getStatusBadge = (status: string) => {
     switch(status) {
       case 'New': return 'bg-blue-100 text-blue-700';
@@ -82,12 +94,10 @@ export default function InquiriesDashboard() {
   };
 
   return (
-    <div className="max-w-7xl mx-auto space-y-8">
+    <div className="maya-menus max-w-7xl mx-auto space-y-8">
       {/* Header Banner */}
-      <motion.div 
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="bg-gradient-to-r from-violet-600 to-indigo-500 rounded-3xl p-8 text-white shadow-lg shadow-indigo-500/20 relative overflow-hidden"
+      <div 
+        className="maya-enter bg-gradient-to-r from-violet-600 to-indigo-500 rounded-3xl p-8 text-white shadow-lg shadow-indigo-500/20 relative overflow-hidden"
       >
         <div className="absolute right-0 top-0 w-64 h-64 bg-white/10 rounded-full blur-3xl -translate-y-1/2 translate-x-1/3"></div>
         <div className="relative z-10 flex items-center justify-between">
@@ -101,19 +111,16 @@ export default function InquiriesDashboard() {
              <MessageSquare className="w-12 h-12 text-white opacity-80" />
           </div>
         </div>
-      </motion.div>
+      </div>
 
       {/* Inquiries Table */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.2 }}
-        className="bg-white p-6 rounded-3xl border border-slate-100 shadow-[0_8px_30px_rgba(0,0,0,0.03)]"
+      <div
+        className="maya-enter bg-white p-6 rounded-3xl border border-slate-100 shadow-[0_8px_30px_rgba(0,0,0,0.03)]"
       >
         <div className="flex justify-between items-center mb-6">
           <h3 className="text-xl font-black text-slate-800 tracking-tight">Recent Inquiries</h3>
           <span className="bg-slate-100 text-slate-600 font-bold px-3 py-1 rounded-full text-sm">
-            Total: {inquiries.length}
+            Total: {loading ? "…" : problem && !inquiries.length ? "—" : inquiries.length}
           </span>
         </div>
         <div className="overflow-x-auto">
@@ -128,7 +135,7 @@ export default function InquiriesDashboard() {
               </tr>
             </thead>
             <tbody>
-              {inquiries.length > 0 ? inquiries.map((inquiry: any) => (
+              {inquiries.length > 0 ? visibleInquiries.map((inquiry: any) => (
                 <tr key={inquiry._id} className="border-b border-slate-50 hover:bg-slate-50 transition-colors">
                   <td className="py-4">
                     <div className="flex items-center gap-3">
@@ -182,14 +189,15 @@ export default function InquiriesDashboard() {
               )) : (
                 <tr>
                   <td colSpan={5} className="py-8 text-center text-slate-500 font-semibold">
-                    No inquiries found.
+                    {loading ? "Loading inquiries…" : problem ? `Inquiries could not load. ${problem}` : "No inquiries found."}
                   </td>
                 </tr>
               )}
             </tbody>
           </table>
         </div>
-      </motion.div>
+        {endOfList}
+      </div>
     </div>
   );
 }

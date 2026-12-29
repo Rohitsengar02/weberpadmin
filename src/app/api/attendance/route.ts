@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { readQuery, query, getClient } from "@/lib/postgres";
 import { getCache, setCache, delCachePattern } from "@/lib/redis";
+import { compressedJson } from "@/lib/compressedJson";
 
 export const dynamic = 'force-dynamic';
 
@@ -35,7 +36,7 @@ export async function GET(req: Request) {
         WHERE date = $1 AND subject_code = $2
         ORDER BY student_name ASC;
       `, [cleanDate, subjCode]);
-      return NextResponse.json(res.rows);
+      return compressedJson(req, res.rows);
     }
 
     const studentIds = studentIdsStr.split(',').map(s => s.trim()).filter(Boolean);

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { query as pgQuery } from "@/lib/postgres";
 import { getCache, setCache, DEFAULT_CACHE_TTL } from "@/lib/redis";
+import { compressedJson } from "@/lib/compressedJson";
 
 export const dynamic = 'force-dynamic';
 
@@ -13,7 +14,7 @@ export async function GET(request: Request) {
     if (!bustCache) {
       const cached = await getCache(cacheKey);
       if (cached) {
-        return NextResponse.json(cached, {
+        return compressedJson(request, cached, {
           headers: {
             "X-Cache-Source": "Upstash-Redis",
             "X-Database": "Neon-PostgreSQL",
@@ -46,7 +47,8 @@ export async function GET(request: Request) {
           s.student_id, s.admission_number, s.enrollment_number,
           COALESCE(NULLIF(s.branch_name, ''), b.name, '') as branch_name, 
           COALESCE(NULLIF(s.course_name, ''), c.name, '') as course_name, 
-          s.course_year, s.selected_semester, s.fees, s.documents 
+          s.course_year, s.selected_semester,
+          coalesce(nullif(s.documents->>'fatherName', ''), s.documents->>'father_name') as document_father_name 
         FROM students s 
         LEFT JOIN courses c ON s.selected_program = c.id
         LEFT JOIN branches b ON s.selected_branch = b.id
@@ -54,8 +56,7 @@ export async function GET(request: Request) {
         [idArray]
       );
       stuRes.rows.forEach(s => {
-        const docs = typeof s.documents === 'string' ? JSON.parse(s.documents) : (s.documents || {});
-        const father = (s.father_name || docs.fatherName || docs.father_name || '').trim();
+        const father = (s.father_name || s.document_father_name || '').trim();
         const course = (s.course_name || '').trim() || 'Course';
         const branch = (s.branch_name || '').trim() || 'General';
 
@@ -76,8 +77,7 @@ export async function GET(request: Request) {
           courseName: course,
           branchName: branch,
           courseYear: Number(s.course_year) || 1,
-          selectedSemester: Number(s.selected_semester) || 1,
-          fees: typeof s.fees === 'string' ? JSON.parse(s.fees) : s.fees
+          selectedSemester: Number(s.selected_semester) || 1
         };
       });
     }
@@ -130,7 +130,7 @@ export async function GET(request: Request) {
 
     await setCache(cacheKey, buses, DEFAULT_CACHE_TTL);
 
-    return NextResponse.json(buses, {
+    return compressedJson(request, buses, {
       headers: {
         "X-Cache-Source": "Neon-PostgreSQL-Live",
         "X-Database": "Neon-PostgreSQL",

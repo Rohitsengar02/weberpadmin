@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { readQuery } from "@/lib/postgres";
 import { getCache, setCache } from "@/lib/redis";
+import { compressedJson } from "@/lib/compressedJson";
 
 export const dynamic = 'force-dynamic';
 
@@ -17,7 +18,7 @@ export async function GET(request: Request) {
       if (!refresh) {
         const cached = await getCache(cacheKey);
         if (cached && Array.isArray(cached) && cached.length > 0) {
-          return NextResponse.json(cached, {
+          return compressedJson(request, cached, {
             headers: { "X-Cache": "HIT", "X-Database": "PostgreSQL" }
           });
         }
@@ -48,8 +49,7 @@ export async function GET(request: Request) {
           s.admission_year,
           s.student_status,
           json_build_object('fatherName', coalesce(s.documents->>'fatherName', s.documents->>'father_name'),
-                            'parentMobile', coalesce(s.documents->>'parentMobile', s.documents->>'parent_mobile')) AS documents,
-          s.fees
+                            'parentMobile', coalesce(s.documents->>'parentMobile', s.documents->>'parent_mobile')) AS documents
         FROM students s
         LEFT JOIN courses c ON s.selected_program = c.id
         LEFT JOIN branches b ON s.selected_branch = b.id
@@ -87,15 +87,14 @@ export async function GET(request: Request) {
           sessionYear: s.session_year || '',
           batch: s.batch || s.admission_year || '',
           admissionYear: s.admission_year || '',
-          status: s.student_status || 'Active',
-          fees: typeof s.fees === 'string' ? JSON.parse(s.fees) : (s.fees || {})
+          status: s.student_status || 'Active'
         };
       });
 
       // Cache for 15 minutes in Redis
       await setCache(cacheKey, formatted, 900);
 
-      return NextResponse.json(formatted, {
+      return compressedJson(request, formatted, {
         headers: { "X-Cache": "MISS", "X-Database": "PostgreSQL" }
       });
     }
@@ -126,8 +125,8 @@ export async function GET(request: Request) {
         s.batch,
         s.admission_year,
         s.student_status,
-        s.documents,
-        s.fees
+        json_build_object('fatherName', coalesce(s.documents->>'fatherName', s.documents->>'father_name'),
+                          'parentMobile', coalesce(s.documents->>'parentMobile', s.documents->>'parent_mobile')) AS documents
       FROM students s
       LEFT JOIN courses c ON s.selected_program = c.id
       LEFT JOIN branches b ON s.selected_branch = b.id
@@ -186,8 +185,7 @@ export async function GET(request: Request) {
         sessionYear: s.session_year || '',
         batch: s.batch || s.admission_year || '',
         admissionYear: s.admission_year || '',
-        status: s.student_status || 'Active',
-        fees: typeof s.fees === 'string' ? JSON.parse(s.fees) : (s.fees || {})
+        status: s.student_status || 'Active'
       };
     });
 

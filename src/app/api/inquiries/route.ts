@@ -3,15 +3,16 @@ import { inquiryFields, inquiryStatuses } from "@/lib/inquiries";
 import { accountManagementRole } from "@/lib/users";
 import { query } from "@/lib/postgres";
 import { NextResponse } from "next/server";
+import { compressedJson } from "@/lib/compressedJson";
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(request: Request) {
     try {
         if (!await accountManagementRole()) return NextResponse.json({ error: "Access denied" }, { status: 403 });
 
         const { rows: inquiries } = await query(`SELECT ${inquiryFields} FROM inquiries ORDER BY created_at DESC, id`);
-        return NextResponse.json(inquiries);
+        return compressedJson(request, inquiries);
     } catch (error: any) {
         return domainError(error);
     }
