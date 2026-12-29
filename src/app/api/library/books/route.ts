@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { bookColumns, bookFields, deleteBook, libraryRequest, updateBook } from "@/lib/library";
 import { query } from "@/lib/postgres";
+import { compressedJson } from "@/lib/compressedJson";
 
 export function GET(req: Request) {
   return libraryRequest(async () => {
@@ -9,7 +10,7 @@ export function GET(req: Request) {
       WHERE ($1::text IS NULL OR concat_ws(' ',title,author,isbn,shelf,publisher) ILIKE '%' || $1 || '%')
         AND ($2::text IS NULL OR $2='All' OR category=$2) AND (NOT $3::boolean OR available>0)
       ORDER BY created_at DESC,id`, [p.get("q"),p.get("category"),p.get("availableOnly")==="true"]);
-    return NextResponse.json(rows);
+    return compressedJson(req, rows);
   });
 }
 

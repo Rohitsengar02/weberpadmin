@@ -281,3 +281,37 @@ body {
 @media (prefers-reduced-motion: no-preference) {
   .motion-safe\:animate-pulse { animation: var(--animate-pulse), maya-placeholder-in 120ms ease-out 200ms backwards; }
 }
+
+/* Dropdowns open as a full list, in columns when long, instead of a scrolling box.
+   Browsers without customizable selects, and phones, keep their own list. */
+@media (min-width: 768px) and (hover: hover) {
+  @supports (appearance: base-select) {
+    .maya-menus select, .maya-menus select::picker(select) {appearance: base-select;}
+    .maya-menus select {align-items:center; text-align:left; line-height:1.35;}
+    .maya-menus select::picker-icon {color:var(--maya-muted); font-size:.7em;}
+    .maya-menus select.appearance-none::picker-icon {display:none;}
+    .maya-menus select::picker(select) {
+      max-height:none; max-width:min(56rem, 94vw); margin-block:6px; padding:6px; overflow:auto; scrollbar-width:none;
+      border:1px solid var(--maya-line); border-radius:14px; background:#fff; box-shadow:0 16px 40px rgb(12 38 84 / 16%);
+    }
+    .maya-menus select:has(option:nth-of-type(13))::picker(select) {columns:2; column-gap:4px;}
+    .maya-menus select:has(option:nth-of-type(27))::picker(select) {columns:3;}
+    .maya-menus select option {
+      min-height:0; padding:7px 10px; border-radius:8px; break-inside:avoid;
+      color:#17345d; font-size:12px; font-weight:600; white-space:normal;
+    }
+    .maya-menus select option:is(:hover, :focus-visible) {outline:none; background:#eef5ff;}
+    .maya-menus select option:checked {color:var(--maya-blue); background:#e3eeff;}
+    .maya-menus select option::checkmark {display:none;}
+    .maya-menus select optgroup {color:var(--maya-muted); font-size:11px; font-weight:700;}
+  }
+}
+.maya-picker input:focus-visible {outline:none; box-shadow:none;}
+.maya-enter {animation:maya-enter .16s ease-out;}
+@keyframes maya-enter {from {opacity:0;}}
+@media (prefers-reduced-motion: reduce) {.maya-picker input:focus-visible {outline:none; box-shadow:none;}
+.maya-enter {animation:none;}}
+.maya-picker {
+  position:fixed; inset:auto; margin:0; padding:0; overflow:hidden; background:#fff;
+  border:1px solid var(--maya-line); border-radius:14px; box-shadow:0 16px 40px rgb(12 38 84 / 16%);
+}

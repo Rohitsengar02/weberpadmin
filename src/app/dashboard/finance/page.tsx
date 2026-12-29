@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useEffect, useMemo, useRef } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { useState, useEffect, useMemo, useRef, useDeferredValue } from "react";
+import { preload } from "react-dom";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
@@ -47,10 +47,22 @@ import {
 } from "lucide-react";
 import dynamic from "next/dynamic";
 import { useLiveFetch } from "@/lib/liveData";
+import OverflowTabs from "@/components/OverflowTabs";
+import PickerMenu from "@/components/PickerMenu";
+import { useShowMore } from "@/components/ShowMore";
 import { applyFeePayment, feeHeadKey, hasFeeData, type FeeHeadPayment } from "@/lib/feeAllocation";
 
 const ReceiptModal = dynamic(() => import("@/components/ReceiptModal"), { ssr: false });
 
+const inr = new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 });
+
+/** Runs a calculation the first time its result is needed, then keeps the result. */
+function once<T>(calculate: () => T) {
+  let result: { value: T } | undefined;
+  return () => (result ??= { value: calculate() }).value;
+}
+
+const NO_ROWS: any[] = [];
 const FINANCE_FILTERS_KEY = "mayacollage_finance_filters_state";
 
 function getInitialFinanceFilter(paramKey: string, storageKey: string, fallback: any) {
@@ -117,7 +129,7 @@ function MicroBarChart({ color = "blue" }: { color?: "blue" | "emerald" | "rose"
     purple: "bg-purple-300"
   };
   return (
-    <div className="flex items-end gap-1 h-9 shrink-0 opacity-80">
+    <div className="hidden sm:max-lg:flex 2xl:flex items-end gap-1 h-9 shrink-0 opacity-80">
       <div className={`w-1 rounded-full h-3.5 ${bgClasses[color]}`} />
       <div className={`w-1 rounded-full h-5 ${bgClasses[color]}`} />
       <div className={`w-1 rounded-full h-7 ${bgClasses[color]}`} />
@@ -255,6 +267,8 @@ function CollectFeeModalSkeleton() {
 }
 
 export default function FinanceDashboard() {
+  // The browser starts this download while it is still fetching the page's scripts.
+  if (typeof window === "undefined") preload("/api/finance/bundle", { as: "fetch", crossOrigin: "anonymous" });
   const [liveFetch, live] = useLiveFetch();
   const router = useRouter();
 
@@ -654,11 +668,7 @@ export default function FinanceDashboard() {
   };
 
   const formatCurrency = (amount: number) => {
-    return new Intl.NumberFormat("en-IN", {
-      style: "currency",
-      currency: "INR",
-      maximumFractionDigits: 0
-    }).format(amount || 0);
+    return inr.format(amount || 0);
   };
 
   const transactionsByStudent = useMemo(() => {
@@ -672,10 +682,17 @@ export default function FinanceDashboard() {
     return groups;
   }, [transactions]);
 
+  const coursesById = useMemo(() => {
+    const byId = new Map<any, any>();
+    // The first match wins, as it did when the list was searched
+    for (const course of courses) for (const id of [course._id, course.id]) if (id && !byId.has(id)) byId.set(id, course);
+    return byId;
+  }, [courses]);
+
   // Student Fee Summary Calculation
-  const getStudentFeeSummary = (student: any) => {
+  const calculateFeeSummary = (student: any) => {
     const courseId = typeof student.selectedProgram === "object" ? student.selectedProgram?._id : (student.selectedProgram || student.selected_program);
-    const courseObj = courses.find(c => c._id === courseId || c.id === courseId) || {
+    const courseObj = coursesById.get(courseId) || {
       name: student.courseName || student.course_name,
       code: student.courseCode || student.course_code,
       tuitionFee: Number(student.courseTuitionFee || student.course_tuition_fee) || 0
@@ -739,6 +756,16 @@ export default function FinanceDashboard() {
 
     return { isConfigured, gross, discount, total, paid, balance, status, courseBaseFee, courseObj, studentTxns };
   };
+
+  // Several totals need the same student's summary, so each is worked out once per data load
+  const getStudentFeeSummary = useMemo(() => {
+    const summaries = new WeakMap<object, ReturnType<typeof calculateFeeSummary>>();
+    return (student: any) => {
+      let summary = summaries.get(student);
+      if (!summary) summaries.set(student, summary = calculateFeeSummary(student));
+      return summary;
+    };
+  }, [coursesById, transactionsByStudent]);
 
   // Helper to extract student's full batch (e.g. "2023-2026", "2024-2028")
   const getStudentBatch = (s: any): string => {
@@ -897,7 +924,8 @@ export default function FinanceDashboard() {
     return Array.from({ length: courseMaxSemesters }, (_, i) => i + 1);
   }, [students, selectedCourse, courseMaxSemesters]);
 
-  // Filtered Students Roster
+  // Filtered Students Roster. Typing stays smooth because the list follows a moment later
+  const deferredSearch = useDeferredValue(searchQuery);
   const filteredStudents = useMemo(() => {
     return students.filter(s => {
       const fName = s.firstName || s.first_name || "";
@@ -907,7 +935,7 @@ export default function FinanceDashboard() {
       const enroll = (s.enrollmentNumber || s.enrollment_number || "").toLowerCase();
       const adm = (s.admissionNumber || s.admission_number || "").toLowerCase();
       const code = (s.studentId || s.student_id || "").toLowerCase();
-      const query = searchQuery.toLowerCase().trim();
+      const query = deferredSearch.toLowerCase().trim();
 
       const matchesSearch = !query || name.includes(query) || enroll.includes(query) || adm.includes(query) || code.includes(query);
       const sCourseId = typeof s.selectedProgram === "object" ? s.selectedProgram?._id : (s.selectedProgram || s.selected_program);
@@ -951,7 +979,7 @@ export default function FinanceDashboard() {
 
       return matchesOS;
     });
-  }, [students, searchQuery, selectedCourse, selectedYear, selectedSemester, osFilter, courses, transactions]);
+  }, [students, deferredSearch, selectedCourse, selectedYear, selectedSemester, osFilter, courses, transactions]);
 
   // Reset visible count when filter changes (only after initial hydration)
   useEffect(() => {
@@ -1031,7 +1059,7 @@ export default function FinanceDashboard() {
   }, [students, courses]);
 
   // Course-wise, Batch-wise & Course+Batch Matrix Aggregations
-  const feeReportAggregation = useMemo(() => {
+  const getFeeReportAggregation = useMemo(() => once(() => {
     const resolveStudentCourse = (s: any) => {
       const sCourseId = typeof s.selectedProgram === "object" ? s.selectedProgram?._id : (s.selectedProgram || s.selected_program);
       const cObj = courses.find((c: any) =>
@@ -1188,10 +1216,10 @@ export default function FinanceDashboard() {
         collectionPct: grandTotalFee > 0 ? Math.round((grandPaidFee / grandTotalFee) * 100) : 0
       }
     };
-  }, [students, courses, transactions, reportCourseFilter, reportBatchFilter]);
+  }), [students, courses, transactions, reportCourseFilter, reportBatchFilter]);
 
-  // Filtered Transactions
-  const filteredTransactions = useMemo(() => {
+  // Filtered Transactions, worked out when a tab shows them
+  const getFilteredTransactions = useMemo(() => once(() => {
     return transactions.filter(t => {
       const semMatch = recordSemesterFilter === "all" || String(t.semester) === String(recordSemesterFilter);
       const yrMatch = recordYearFilter === "all" || String(t.academicYear) === String(recordYearFilter);
@@ -1208,10 +1236,10 @@ export default function FinanceDashboard() {
 
       return semMatch && yrMatch && catMatch && searchMatch;
     });
-  }, [transactions, recordSemesterFilter, recordYearFilter, recordCategoryFilter, recordSearch]);
+  }), [transactions, recordSemesterFilter, recordYearFilter, recordCategoryFilter, recordSearch]);
 
   // Combined Receipts
-  const combinedReceipts = useMemo(() => {
+  const getCombinedReceipts = useMemo(() => once(() => {
     const studentReceipts = transactions.map(t => {
       const student = t.studentId || {};
       const course = t.courseId || {};
@@ -1301,7 +1329,19 @@ export default function FinanceDashboard() {
     }
 
     return combined;
-  }, [transactions, payouts, receiptFilterType, receiptSearchQuery]);
+  }), [transactions, payouts, receiptFilterType, receiptSearchQuery]);
+
+  // Lists for the searchable dropdowns, built when one is first opened
+  const studentAccountOptions = useMemo(() => once(() => students.map(s => ({
+    value: s._id || s.id,
+    label: `${s.firstName} ${s.lastName} (Roll: ${s.enrollmentNumber || s.admissionNumber || s.studentId || "N/A"}) — Due: ₹${(Number(s.feeBalance || s.fee_balance) || 0).toLocaleString('en-IN')}`
+  }))), [students]);
+  const studentNameOptions = useMemo(() => once(() => students.map(s => ({ value: s._id || s.id, label: `${s.firstName} ${s.lastName}` }))), [students]);
+  const staffOptions = useMemo(() => once(() => staffList.map(s => ({ value: s._id || s.id, label: `${s.firstName} ${s.lastName} (${s.role || "Staff"})` }))), [staffList]);
+
+  // Long tables draw more rows as the reader reaches them
+  const [visibleTransactions, endOfTransactions] = useShowMore(activeTab === "fee_records" ? getFilteredTransactions() : NO_ROWS, 40);
+  const [visibleReceipts, endOfReceipts] = useShowMore(activeTab === "receipts" ? getCombinedReceipts() : NO_ROWS, 40);
 
   // Navigation Tabs with Clean Icons
   const tabList = [
@@ -1324,10 +1364,10 @@ export default function FinanceDashboard() {
     const includeStudents = includeStudentsOverride ?? reportIncludeStudents;
     const rows =
       mode === "course"
-        ? feeReportAggregation.courseRows
+        ? getFeeReportAggregation().courseRows
         : mode === "batch"
-          ? feeReportAggregation.batchRows
-          : feeReportAggregation.matrixRows;
+          ? getFeeReportAggregation().batchRows
+          : getFeeReportAggregation().matrixRows;
 
     const courseLabel =
       reportCourseFilter === "all"
@@ -1390,9 +1430,9 @@ export default function FinanceDashboard() {
       })
       .join("");
 
-    const studentSectionHtml = includeStudents && feeReportAggregation.studentRows.length > 0
+    const studentSectionHtml = includeStudents && getFeeReportAggregation().studentRows.length > 0
       ? `
-        <h3 class="section-title">Student-Wise Fee Breakdown (${feeReportAggregation.studentRows.length} Students)</h3>
+        <h3 class="section-title">Student-Wise Fee Breakdown (${getFeeReportAggregation().studentRows.length} Students)</h3>
         <table>
           <thead>
             <tr>
@@ -1408,7 +1448,7 @@ export default function FinanceDashboard() {
             </tr>
           </thead>
           <tbody>
-            ${feeReportAggregation.studentRows
+            ${getFeeReportAggregation().studentRows
               .map(
                 (st, i) => `
                   <tr>
@@ -1476,19 +1516,19 @@ export default function FinanceDashboard() {
           <div class="kpis">
             <div class="kpi">
               <span>Total Students</span>
-              <strong>${feeReportAggregation.totals.studentCount}</strong>
+              <strong>${getFeeReportAggregation().totals.studentCount}</strong>
             </div>
             <div class="kpi">
               <span>Total Fees</span>
-              <strong>${fmt(feeReportAggregation.totals.totalFee)}</strong>
+              <strong>${fmt(getFeeReportAggregation().totals.totalFee)}</strong>
             </div>
             <div class="kpi paid">
-              <span>Paid Fees (${feeReportAggregation.totals.collectionPct}%)</span>
-              <strong>${fmt(feeReportAggregation.totals.paidFee)}</strong>
+              <span>Paid Fees (${getFeeReportAggregation().totals.collectionPct}%)</span>
+              <strong>${fmt(getFeeReportAggregation().totals.paidFee)}</strong>
             </div>
             <div class="kpi due">
               <span>Due Fees</span>
-              <strong>${fmt(feeReportAggregation.totals.dueFee)}</strong>
+              <strong>${fmt(getFeeReportAggregation().totals.dueFee)}</strong>
             </div>
           </div>
 
@@ -1502,12 +1542,12 @@ export default function FinanceDashboard() {
             <tfoot>
               <tr>
                 <td colspan="3" style="text-align:right;">GRAND TOTAL :</td>
-                <td class="num">${feeReportAggregation.totals.studentCount}</td>
-                <td class="num">${feeReportAggregation.totals.paidStudents} / ${feeReportAggregation.totals.partialStudents + feeReportAggregation.totals.unpaidStudents}</td>
-                <td class="num">${fmt(feeReportAggregation.totals.totalFee)}</td>
-                <td class="num paid">${fmt(feeReportAggregation.totals.paidFee)}</td>
-                <td class="num due">${fmt(feeReportAggregation.totals.dueFee)}</td>
-                <td class="num">${feeReportAggregation.totals.collectionPct}%</td>
+                <td class="num">${getFeeReportAggregation().totals.studentCount}</td>
+                <td class="num">${getFeeReportAggregation().totals.paidStudents} / ${getFeeReportAggregation().totals.partialStudents + getFeeReportAggregation().totals.unpaidStudents}</td>
+                <td class="num">${fmt(getFeeReportAggregation().totals.totalFee)}</td>
+                <td class="num paid">${fmt(getFeeReportAggregation().totals.paidFee)}</td>
+                <td class="num due">${fmt(getFeeReportAggregation().totals.dueFee)}</td>
+                <td class="num">${getFeeReportAggregation().totals.collectionPct}%</td>
               </tr>
             </tfoot>
           </table>
@@ -1552,10 +1592,10 @@ export default function FinanceDashboard() {
   const handleExportCourseBatchCSV = () => {
     const rows =
       reportViewMode === "course"
-        ? feeReportAggregation.courseRows
+        ? getFeeReportAggregation().courseRows
         : reportViewMode === "batch"
-          ? feeReportAggregation.batchRows
-          : feeReportAggregation.matrixRows;
+          ? getFeeReportAggregation().batchRows
+          : getFeeReportAggregation().matrixRows;
     const headers = ["Course", "Code", "Batch", "Students", "Cleared", "Pending", "Total Fees", "Paid Fees", "Due Fees", "Collection %"];
     const csvLines = [
       headers.join(","),
@@ -1579,13 +1619,13 @@ export default function FinanceDashboard() {
         '"GRAND TOTAL"',
         '""',
         '""',
-        feeReportAggregation.totals.studentCount,
-        feeReportAggregation.totals.paidStudents,
-        feeReportAggregation.totals.partialStudents + feeReportAggregation.totals.unpaidStudents,
-        feeReportAggregation.totals.totalFee,
-        feeReportAggregation.totals.paidFee,
-        feeReportAggregation.totals.dueFee,
-        `"${feeReportAggregation.totals.collectionPct}%"`
+        getFeeReportAggregation().totals.studentCount,
+        getFeeReportAggregation().totals.paidStudents,
+        getFeeReportAggregation().totals.partialStudents + getFeeReportAggregation().totals.unpaidStudents,
+        getFeeReportAggregation().totals.totalFee,
+        getFeeReportAggregation().totals.paidFee,
+        getFeeReportAggregation().totals.dueFee,
+        `"${getFeeReportAggregation().totals.collectionPct}%"`
       ].join(",")
     ];
     const blob = new Blob([csvLines.join("\n")], { type: "text/csv;charset=utf-8;" });
@@ -2704,7 +2744,7 @@ export default function FinanceDashboard() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] pb-24 font-sans text-slate-800">
+    <div className="maya-menus min-h-screen bg-[#F8FAFC] pb-24 font-sans text-slate-800">
 
       {/* Universal Receipt Modal */}
       <ReceiptModal
@@ -2714,19 +2754,16 @@ export default function FinanceDashboard() {
       />
 
       {/* Toast Notification */}
-      <AnimatePresence>
+      <>
         {toastMsg && (
-          <motion.div
-            initial={{ opacity: 0, y: -20, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, y: -20, scale: 0.95 }}
-            className="fixed top-6 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white px-5 py-2.5 rounded-full font-bold shadow-2xl flex items-center gap-2.5 text-xs"
+          <div
+            className="maya-enter fixed top-6 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white px-5 py-2.5 rounded-full font-bold shadow-2xl flex items-center gap-2.5 text-xs"
           >
             <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
             <span>{toastMsg}</span>
-          </motion.div>
+          </div>
         )}
-      </AnimatePresence>
+      </>
 
       {/* ========================================================================= */}
       {/* TOP NAVIGATION BAR (CLEAN SLIM TABS + ACTION BUTTONS)                     */}
@@ -2736,25 +2773,7 @@ export default function FinanceDashboard() {
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 py-3">
 
             {/* Horizontal Navigation Tabs */}
-            <div className="flex items-center gap-1 overflow-x-auto no-scrollbar py-1">
-              {tabList.map((t) => {
-                const Icon = t.icon;
-                const isActive = activeTab === t.id;
-                return (
-                  <button
-                    key={t.id}
-                    onClick={() => setActiveTab(t.id as any)}
-                    className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${isActive
-                      ? "text-blue-600 border-b-2 border-blue-600 bg-blue-50/50"
-                      : "text-slate-500 hover:text-slate-900 hover:bg-slate-50"
-                      }`}
-                  >
-                    <Icon className={`w-4 h-4 ${isActive ? "text-blue-600" : "text-slate-400"}`} />
-                    <span>{t.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+            <OverflowTabs tabs={tabList} active={activeTab} onSelect={id => setActiveTab(id as any)} />
 
             {/* Top Right Action Buttons */}
             <div className="flex items-center gap-2.5 self-end lg:self-center shrink-0">
@@ -3309,8 +3328,8 @@ export default function FinanceDashboard() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 font-semibold text-slate-700">
-                        {filteredTransactions.length > 0 ? (
-                          filteredTransactions.map((t: any) => {
+                        {getFilteredTransactions().length > 0 ? (
+                          visibleTransactions.map((t: any) => {
                             const student = t.studentId || {};
                             return (
                               <tr key={t._id || t.id} className="hover:bg-slate-50/70 transition-colors">
@@ -3400,6 +3419,7 @@ export default function FinanceDashboard() {
                       </tbody>
                     </table>
                   </div>
+                  {endOfTransactions}
                 </div>
               </div>
             )}
@@ -3501,7 +3521,7 @@ export default function FinanceDashboard() {
                       className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${receiptFilterType === "all" ? "bg-white text-slate-900 shadow-xs font-black" : "text-slate-500 hover:text-slate-800"
                         }`}
                     >
-                      All Receipts ({combinedReceipts.length})
+                      All Receipts ({getCombinedReceipts().length})
                     </button>
                     <button
                       onClick={() => setReceiptFilterType("student")}
@@ -3534,8 +3554,8 @@ export default function FinanceDashboard() {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 font-semibold text-slate-700">
-                        {combinedReceipts.length > 0 ? (
-                          combinedReceipts.map((r: any) => (
+                        {getCombinedReceipts().length > 0 ? (
+                          visibleReceipts.map((r: any) => (
                             <tr key={r.id || r._id} className="hover:bg-slate-50 transition-colors">
                               <td className="py-3 px-4 font-mono font-bold text-blue-600">
                                 {r.receiptNumber}
@@ -3608,6 +3628,7 @@ export default function FinanceDashboard() {
                       </tbody>
                     </table>
                   </div>
+                  {endOfReceipts}
                 </div>
               </div>
             )}
@@ -3767,7 +3788,7 @@ export default function FinanceDashboard() {
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
                   {courses.map((c: any) => {
                     const cId = (c._id || c.id || "").toString();
-                    const cStats = feeReportAggregation.allCoursesStatsMap.get(cId) || { totalFee: 0, paidFee: 0, dueFee: 0, studentCount: 0 };
+                    const cStats = getFeeReportAggregation().allCoursesStatsMap.get(cId) || { totalFee: 0, paidFee: 0, dueFee: 0, studentCount: 0 };
                     const cPct = cStats.totalFee > 0 ? Math.round((cStats.paidFee / cStats.totalFee) * 100) : 0;
 
                     return (
@@ -3992,10 +4013,10 @@ export default function FinanceDashboard() {
                       Filtered Students
                     </span>
                     <div className="text-xl font-black text-slate-900 font-mono mt-1">
-                      {feeReportAggregation.totals.studentCount}
+                      {getFeeReportAggregation().totals.studentCount}
                     </div>
                     <span className="text-[11px] font-semibold text-slate-500">
-                      {feeReportAggregation.totals.paidStudents} Cleared • {feeReportAggregation.totals.partialStudents + feeReportAggregation.totals.unpaidStudents} Pending
+                      {getFeeReportAggregation().totals.paidStudents} Cleared • {getFeeReportAggregation().totals.partialStudents + getFeeReportAggregation().totals.unpaidStudents} Pending
                     </span>
                   </div>
 
@@ -4004,7 +4025,7 @@ export default function FinanceDashboard() {
                       Total Fees (Assessed)
                     </span>
                     <div className="text-xl font-black text-slate-900 font-mono mt-1">
-                      {formatCurrency(feeReportAggregation.totals.totalFee)}
+                      {formatCurrency(getFeeReportAggregation().totals.totalFee)}
                     </div>
                     <span className="text-[11px] font-semibold text-slate-500">
                       Net structured amount
@@ -4013,10 +4034,10 @@ export default function FinanceDashboard() {
 
                   <div className="bg-emerald-50/60 p-4 rounded-2xl border border-emerald-200/80 shadow-xs">
                     <span className="text-[10px] font-black uppercase tracking-wider text-emerald-700 block">
-                      Paid Fees ({feeReportAggregation.totals.collectionPct}%)
+                      Paid Fees ({getFeeReportAggregation().totals.collectionPct}%)
                     </span>
                     <div className="text-xl font-black text-emerald-700 font-mono mt-1">
-                      {formatCurrency(feeReportAggregation.totals.paidFee)}
+                      {formatCurrency(getFeeReportAggregation().totals.paidFee)}
                     </div>
                     <span className="text-[11px] font-semibold text-emerald-700">
                       Collected so far
@@ -4028,7 +4049,7 @@ export default function FinanceDashboard() {
                       Due Fees (Pending)
                     </span>
                     <div className="text-xl font-black text-rose-600 font-mono mt-1">
-                      {formatCurrency(feeReportAggregation.totals.dueFee)}
+                      {formatCurrency(getFeeReportAggregation().totals.dueFee)}
                     </div>
                     <span className="text-[11px] font-semibold text-rose-600">
                       Balance receivable
@@ -4040,10 +4061,10 @@ export default function FinanceDashboard() {
                 {(() => {
                   const displayRows =
                     reportViewMode === "course"
-                      ? feeReportAggregation.courseRows
+                      ? getFeeReportAggregation().courseRows
                       : reportViewMode === "batch"
-                        ? feeReportAggregation.batchRows
-                        : feeReportAggregation.matrixRows;
+                        ? getFeeReportAggregation().batchRows
+                        : getFeeReportAggregation().matrixRows;
 
                   return (
                     <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
@@ -4172,16 +4193,16 @@ export default function FinanceDashboard() {
                                 <td colSpan={3} className="py-3.5 px-4 text-right uppercase tracking-wider">
                                   Grand Total :
                                 </td>
-                                <td className="py-3.5 px-3 text-right font-mono">{feeReportAggregation.totals.studentCount}</td>
+                                <td className="py-3.5 px-3 text-right font-mono">{getFeeReportAggregation().totals.studentCount}</td>
                                 <td className="py-3.5 px-3 text-right font-mono text-[11px]">
-                                  <span className="text-emerald-700">{feeReportAggregation.totals.paidStudents}</span>
+                                  <span className="text-emerald-700">{getFeeReportAggregation().totals.paidStudents}</span>
                                   <span className="text-slate-400 mx-1">/</span>
-                                  <span className="text-rose-600">{feeReportAggregation.totals.partialStudents + feeReportAggregation.totals.unpaidStudents}</span>
+                                  <span className="text-rose-600">{getFeeReportAggregation().totals.partialStudents + getFeeReportAggregation().totals.unpaidStudents}</span>
                                 </td>
-                                <td className="py-3.5 px-3 text-right font-mono">{formatCurrency(feeReportAggregation.totals.totalFee)}</td>
-                                <td className="py-3.5 px-3 text-right font-mono text-emerald-700">{formatCurrency(feeReportAggregation.totals.paidFee)}</td>
-                                <td className="py-3.5 px-3 text-right font-mono text-rose-600">{formatCurrency(feeReportAggregation.totals.dueFee)}</td>
-                                <td className="py-3.5 px-4 font-mono text-right">{feeReportAggregation.totals.collectionPct}%</td>
+                                <td className="py-3.5 px-3 text-right font-mono">{formatCurrency(getFeeReportAggregation().totals.totalFee)}</td>
+                                <td className="py-3.5 px-3 text-right font-mono text-emerald-700">{formatCurrency(getFeeReportAggregation().totals.paidFee)}</td>
+                                <td className="py-3.5 px-3 text-right font-mono text-rose-600">{formatCurrency(getFeeReportAggregation().totals.dueFee)}</td>
+                                <td className="py-3.5 px-4 font-mono text-right">{getFeeReportAggregation().totals.collectionPct}%</td>
                                 <td className="py-3.5 px-4"></td>
                               </tr>
                             </tfoot>
@@ -4204,27 +4225,19 @@ export default function FinanceDashboard() {
       {/* ========================================================================= */}
       {/* SLIDE-OVER SIDEBAR: STUDENT STATEMENT & FINANCIAL LEDGER (SLIDES FROM RIGHT)*/}
       {/* ========================================================================= */}
-      <AnimatePresence>
+      <>
         {isStatementModalOpen && (
           <div className="fixed inset-0 z-50 overflow-hidden">
             {/* Backdrop */}
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.2 }}
+            <div
               onClick={() => setIsStatementModalOpen(false)}
-              className="fixed inset-0 bg-slate-950/40 backdrop-blur-xs transition-opacity"
+              className="maya-enter fixed inset-0 bg-slate-950/40 backdrop-blur-xs transition-opacity"
             />
 
             {/* Slide-over panel container */}
             <div className="fixed inset-y-0 right-0 max-w-full flex pl-6 sm:pl-10 pointer-events-none">
-              <motion.div
-                initial={{ x: "100%" }}
-                animate={{ x: 0 }}
-                exit={{ x: "100%" }}
-                transition={{ type: "spring", damping: 28, stiffness: 280 }}
-                className="w-screen max-w-2xl bg-white shadow-2xl flex flex-col pointer-events-auto border-l border-slate-200/80 h-full"
+              <div
+                className="maya-enter w-screen max-w-2xl bg-white shadow-2xl flex flex-col pointer-events-auto border-l border-slate-200/80 h-full"
               >
                 {/* 1. Header (Sticky Top) */}
                 <div className="p-5 sm:p-6 border-b border-slate-100 bg-white shrink-0 sticky top-0 z-20">
@@ -4618,30 +4631,24 @@ export default function FinanceDashboard() {
                     </button>
                   </div>
                 </div>
-              </motion.div>
+              </div>
             </div>
           </div>
         )}
-      </AnimatePresence>
+      </>
 
       {/* ========================================================================= */}
       {/* MODAL 2: COLLECT STUDENT FEE & EDIT FEE STRUCTURE POPUP                   */}
       {/* ========================================================================= */}
-      <AnimatePresence>
+      <>
         {isAddFeeModalOpen && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <motion.div 
-              initial={{ opacity: 0 }} 
-              animate={{ opacity: 1 }} 
-              exit={{ opacity: 0 }} 
-              className="absolute inset-0 bg-slate-900/50 backdrop-blur-sm"
+            <div 
+              className="maya-enter absolute inset-0 bg-slate-900/50 backdrop-blur-sm"
               onClick={() => setIsAddFeeModalOpen(false)}
             />
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.95, y: 20 }} 
-              animate={{ opacity: 1, scale: 1, y: 0 }} 
-              exit={{ opacity: 0, scale: 0.95, y: 20 }} 
-              className="relative bg-white w-full max-w-4xl rounded-3xl shadow-2xl overflow-hidden z-10 max-h-[94vh] flex flex-col"
+            <div 
+              className="maya-enter relative bg-white w-full max-w-4xl rounded-3xl shadow-2xl overflow-hidden z-10 max-h-[94vh] flex flex-col"
             >
               {(() => {
                 const activeStudent = selectedStudentForFee || students.find(s => (s._id || s.id) === feeForm.studentId);
@@ -4928,7 +4935,7 @@ export default function FinanceDashboard() {
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    const matched = combinedReceipts.find((r: any) =>
+                                    const matched = getCombinedReceipts().find((r: any) =>
                                       (r.id && (r.id === lastTxn.id || r.id === lastTxn._id)) ||
                                       (r.receiptNumber && (r.receiptNumber === lastTxn.receiptNumber || r.receiptNumber === lastTxn.receiptId)) ||
                                       (r.transactionId && (r.transactionId === lastTxn.transactionId))
@@ -4971,20 +4978,17 @@ export default function FinanceDashboard() {
                     {!selectedStudentForFee && (
                       <div className="px-8 py-2.5 bg-slate-100/90 border-b border-slate-200 flex items-center gap-3">
                         <span className="text-xs font-bold text-slate-600 whitespace-nowrap">Select Student:</span>
-                        <select
-                          className="bg-white border border-slate-300 px-3 py-1.5 rounded-xl text-xs font-bold text-slate-800 flex-1 outline-none"
-                          onChange={e => {
-                            const found = students.find(s => (s._id || s.id) === e.target.value);
+                        <PickerMenu
+                          value=""
+                          options={studentAccountOptions()}
+                          placeholder="-- Choose Student Account --"
+                          searchLabel="Search by name or roll number"
+                          onChange={id => {
+                            const found = students.find(s => (s._id || s.id) === id);
                             if (found) handleOpenAddFeeModal(found);
                           }}
-                        >
-                          <option value="">-- Choose Student Account --</option>
-                          {students.map(s => (
-                            <option key={s._id || s.id} value={s._id || s.id}>
-                              {s.firstName} {s.lastName} (Roll: {s.enrollmentNumber || s.admissionNumber || s.studentId || "N/A"}) — Due: ₹{(Number(s.feeBalance || s.fee_balance) || 0).toLocaleString('en-IN')}
-                            </option>
-                          ))}
-                        </select>
+                          className="bg-white border border-slate-300 px-3 py-1.5 rounded-xl text-xs font-bold text-slate-800 outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
+                        />
                       </div>
                     )}
 
@@ -5126,7 +5130,7 @@ export default function FinanceDashboard() {
                               </div>
 
                               {isFeeCatDropdownOpen && (
-                                <div className="absolute left-0 right-0 top-full mt-1.5 bg-white border border-slate-200 rounded-2xl shadow-2xl z-50 overflow-hidden">
+                                <div className="absolute right-0 left-0 sm:left-auto sm:w-[calc(200%+1rem)] top-full mt-1.5 bg-white border border-slate-200 rounded-2xl shadow-2xl z-50 overflow-hidden">
                                   {/* Search Bar inside Dropdown */}
                                   <div className="p-2 border-b border-slate-100 bg-slate-50 flex items-center gap-2">
                                     <Search className="w-3.5 h-3.5 text-slate-400 shrink-0 ml-1" />
@@ -5136,7 +5140,7 @@ export default function FinanceDashboard() {
                                       placeholder="Search fee category (e.g. Tuition, Uniform, Tie)..."
                                       value={feeCategorySearch}
                                       onChange={e => setFeeCategorySearch(e.target.value)}
-                                      className="w-full bg-transparent text-xs font-bold text-slate-800 outline-none placeholder:text-slate-400"
+                                      className="w-full bg-transparent text-xs font-bold text-slate-800 !outline-none placeholder:text-slate-400"
                                       onClick={e => e.stopPropagation()}
                                     />
                                     {feeCategorySearch && (
@@ -5154,7 +5158,7 @@ export default function FinanceDashboard() {
                                   </div>
 
                                   {/* Filtered Category Options */}
-                                  <div className="max-h-60 overflow-y-auto p-1.5 space-y-1">
+                                  <div className="p-1.5 sm:columns-2 gap-2 [&>div]:break-inside-avoid-column">
                                     {/* 1. Enrolled Course Breakdown */}
                                     {courseConfiguredComps.filter((cc: any) =>
                                       !feeCategorySearch || cc.name.toLowerCase().includes(feeCategorySearch.toLowerCase())
@@ -5945,22 +5949,19 @@ export default function FinanceDashboard() {
                   </>
                 );
               })()}
-            </motion.div>
+            </div>
           </div>
         )}
-      </AnimatePresence>
+      </>
 
       {/* ========================================================================= */}
       {/* MODAL: OTHER FEES & STUDENT ADD-ONS MULTI-SELECT POPUP                    */}
       {/* ========================================================================= */}
-      <AnimatePresence>
+      <>
         {isOtherFeesModalOpen && (
           <div className="fixed inset-0 z-60 overflow-y-auto bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-4">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 15 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 15 }}
-              className="bg-white rounded-3xl max-w-2xl w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[88vh]"
+            <div
+              className="maya-enter bg-white rounded-3xl max-w-2xl w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[88vh]"
             >
               {/* Header */}
               <div className="px-6 py-4 bg-gradient-to-r from-amber-500 to-orange-600 text-white flex justify-between items-center shrink-0">
@@ -5992,7 +5993,7 @@ export default function FinanceDashboard() {
                   placeholder="Search fee item (e.g. Uniform, Tie, Blazer, Bag, Bus)..."
                   value={otherFeesSearch}
                   onChange={e => setOtherFeesSearch(e.target.value)}
-                  className="w-full bg-transparent text-xs font-bold text-slate-800 outline-none placeholder:text-slate-400"
+                  className="w-full bg-transparent text-xs font-bold text-slate-800 !outline-none placeholder:text-slate-400"
                 />
                 {otherFeesSearch && (
                   <button
@@ -6179,17 +6180,17 @@ export default function FinanceDashboard() {
                   </button>
                 </div>
               </div>
-            </motion.div>
+            </div>
           </div>
         )}
-      </AnimatePresence>
+      </>
 
       {/* ========================================================================= */}
       {/* MODAL 3: SEND OVERDUE REMINDER NOTICE                                     */}
       {/* ========================================================================= */}
       {isAlertModalOpen && (
         <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <motion.div initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} className="bg-white rounded-3xl max-w-md w-full p-5 shadow-2xl border border-slate-100">
+          <div className="maya-enter bg-white rounded-3xl max-w-md w-full p-5 shadow-2xl border border-slate-100">
             <div className="flex justify-between items-center mb-3 pb-2 border-b border-slate-100">
               <h3 className="font-bold text-slate-900 text-sm">Send Due Reminder Notice</h3>
               <button onClick={() => setIsAlertModalOpen(false)} className="p-1 text-slate-400 hover:text-slate-800 cursor-pointer"><X className="w-4 h-4" /></button>
@@ -6198,17 +6199,15 @@ export default function FinanceDashboard() {
               {!alertTargetStudent && (
                 <div>
                   <label className="block text-slate-500 font-bold mb-1">Select Student</label>
-                  <select
+                  <PickerMenu
                     value={alertForm.studentId}
-                    onChange={e => setAlertForm(prev => ({ ...prev, studentId: e.target.value }))}
+                    options={studentNameOptions()}
+                    placeholder="-- Choose Student --"
+                    searchLabel="Search students"
+                    onChange={id => setAlertForm(prev => ({ ...prev, studentId: id }))}
                     required
-                    className="w-full p-2 bg-slate-50 border border-slate-200 rounded-xl font-bold cursor-pointer"
-                  >
-                    <option value="">-- Choose Student --</option>
-                    {students.map(s => (
-                      <option key={s._id || s.id} value={s._id || s.id}>{s.firstName} {s.lastName}</option>
-                    ))}
-                  </select>
+                    className="p-2 bg-slate-50 border border-slate-200 rounded-xl font-bold outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
+                  />
                 </div>
               )}
               <div>
@@ -6238,7 +6237,7 @@ export default function FinanceDashboard() {
                 </button>
               </div>
             </form>
-          </motion.div>
+          </div>
         </div>
       )}
 
@@ -6247,7 +6246,7 @@ export default function FinanceDashboard() {
       {/* ========================================================================= */}
       {isCategoryModalOpen && (
         <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <motion.div initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} className="bg-white rounded-3xl max-w-md w-full p-5 shadow-2xl border border-slate-100">
+          <div className="maya-enter bg-white rounded-3xl max-w-md w-full p-5 shadow-2xl border border-slate-100">
             <div className="flex justify-between items-center mb-3 pb-2 border-b border-slate-100">
               <h3 className="font-bold text-slate-900 text-sm">{editingCategory ? "Edit Fee Item" : "New Fee Item"}</h3>
               <button onClick={() => setIsCategoryModalOpen(false)} className="p-1 text-slate-400 hover:text-slate-800 cursor-pointer"><X className="w-4 h-4" /></button>
@@ -6268,7 +6267,7 @@ export default function FinanceDashboard() {
                 </button>
               </div>
             </form>
-          </motion.div>
+          </div>
         </div>
       )}
 
@@ -6277,7 +6276,7 @@ export default function FinanceDashboard() {
       {/* ========================================================================= */}
       {isPayoutModalOpen && (
         <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <motion.div initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} className="bg-white rounded-3xl max-w-md w-full p-5 shadow-2xl border border-slate-100">
+          <div className="maya-enter bg-white rounded-3xl max-w-md w-full p-5 shadow-2xl border border-slate-100">
             <div className="flex justify-between items-center mb-3 pb-2 border-b border-slate-100">
               <h3 className="font-bold text-slate-900 text-sm">Staff Payout Voucher</h3>
               <button onClick={() => setIsPayoutModalOpen(false)} className="p-1 text-slate-400 hover:text-slate-800 cursor-pointer"><X className="w-4 h-4" /></button>
@@ -6285,13 +6284,18 @@ export default function FinanceDashboard() {
             <form onSubmit={handleCreatePayout} className="space-y-3 text-xs font-semibold">
               <div>
                 <label className="block text-slate-500 font-bold mb-1">Staff Member</label>
-                <select value={payoutForm.payeeId} onChange={e => {
-                  const staff = staffList.find(s => (s._id || s.id) === e.target.value);
-                  setPayoutForm(prev => ({ ...prev, payeeId: e.target.value, designation: staff?.role || "Staff" }));
-                }} required className="w-full p-2 bg-slate-50 border border-slate-200 rounded-xl font-bold cursor-pointer">
-                  <option value="">-- Choose Staff Member --</option>
-                  {staffList.map(s => (<option key={s._id || s.id} value={s._id || s.id}>{s.firstName} {s.lastName} ({s.role || "Staff"})</option>))}
-                </select>
+                <PickerMenu
+                  value={payoutForm.payeeId}
+                  options={staffOptions()}
+                  placeholder="-- Choose Staff Member --"
+                  searchLabel="Search staff"
+                  onChange={id => {
+                    const staff = staffList.find(s => (s._id || s.id) === id);
+                    setPayoutForm(prev => ({ ...prev, payeeId: id, designation: staff?.role || "Staff" }));
+                  }}
+                  required
+                  className="p-2 bg-slate-50 border border-slate-200 rounded-xl font-bold outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
+                />
               </div>
               <div>
                 <label className="block text-slate-500 font-bold mb-1">Amount (INR)</label>
@@ -6304,7 +6308,7 @@ export default function FinanceDashboard() {
                 </button>
               </div>
             </form>
-          </motion.div>
+          </div>
         </div>
       )}
 
@@ -6313,7 +6317,7 @@ export default function FinanceDashboard() {
       {/* ========================================================================= */}
       {isCourseFeeModalOpen && (
         <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <motion.div initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} className="bg-white rounded-3xl max-w-md w-full p-5 shadow-2xl border border-slate-100">
+          <div className="maya-enter bg-white rounded-3xl max-w-md w-full p-5 shadow-2xl border border-slate-100">
             <div className="flex justify-between items-center mb-3 pb-2 border-b border-slate-100">
               <h3 className="font-bold text-slate-900 text-sm">Course Tuition Fee</h3>
               <button onClick={() => setIsCourseFeeModalOpen(false)} className="p-1 text-slate-400 cursor-pointer"><X className="w-4 h-4" /></button>
@@ -6345,7 +6349,7 @@ export default function FinanceDashboard() {
                 <button type="submit" disabled={isSavingCourseFee} className="px-4 py-1.5 bg-blue-600 text-white font-bold rounded-xl cursor-pointer">Save</button>
               </div>
             </form>
-          </motion.div>
+          </div>
         </div>
       )}
 

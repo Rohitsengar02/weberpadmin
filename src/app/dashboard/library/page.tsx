@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { useDeferredValue, useEffect, useState, useMemo } from "react";
+import { preload } from "react-dom";
 import { 
   Book, 
   BookOpen, 
@@ -30,6 +30,8 @@ import {
   User
 } from "lucide-react";
 import { useLiveFetch } from "@/lib/liveData";
+import PickerMenu from "@/components/PickerMenu";
+import { useShowMore } from "@/components/ShowMore";
 
 interface BookItem {
   _id: string;
@@ -82,13 +84,18 @@ interface CirculationRecord {
   remarks?: string;
 }
 
+const DATA = ["/api/library/stats", "/api/library/circulation?status=all", "/api/library/books"];
+
 export default function LibraryDashboard() {
+  // The browser starts these downloads while it is still fetching the page's scripts.
+  if (typeof window === "undefined") for (const url of DATA) preload(url, { as: "fetch", crossOrigin: "anonymous" });
   const [liveFetch, live] = useLiveFetch();
   const [activeTab, setActiveTab] = useState<"catalog" | "circulation" | "issue" | "analytics">("catalog");
   const [stats, setStats] = useState<any>(null);
   const [circulation, setCirculation] = useState<CirculationRecord[]>([]);
   const [books, setBooks] = useState<BookItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [problem, setProblem] = useState("");
   const [actionLoading, setActionLoading] = useState(false);
   const [toastMessage, setToastMessage] = useState<{ type: 'success' | 'error' | 'info'; text: string } | null>(null);
 
@@ -133,24 +140,29 @@ export default function LibraryDashboard() {
     setTimeout(() => setToastMessage(null), 4500);
   };
 
-  const fetchData = async () => {
+  // Each part appears as soon as it arrives. A refresh never clears what is on screen.
+  const fetchData = async (refresh = false) => {
+    const show = async (url: string, apply: (data: any) => void) => {
+      const res = await liveFetch(url, refresh);
+      if (!res.ok) return (await res.json().catch(() => null))?.error || "Failed to load library database";
+      apply(await res.json());
+      return "";
+    };
     try {
-      setLoading(true);
-      const [statsRes, circRes, booksRes] = await Promise.all([
-        liveFetch("/api/library/stats"),
-        liveFetch("/api/library/circulation?status=all"),
-        liveFetch("/api/library/books")
-      ]);
-      
-      if (statsRes.ok) setStats(await statsRes.json());
-      if (circRes.ok) setCirculation(await circRes.json());
-      if (booksRes.ok) setBooks(await booksRes.json());
+      const problems = await Promise.all([show(DATA[0], setStats), show(DATA[1], setCirculation), show(DATA[2], setBooks)]);
+      setProblem(problems.find(Boolean) || "");
     } catch (error) {
       console.error("Failed to fetch library data", error);
       showToast('error', 'Failed to load library database');
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleRefresh = async () => {
+    setActionLoading(true);
+    await fetchData(true);
+    setActionLoading(false);
   };
 
   useEffect(() => {
@@ -164,10 +176,14 @@ export default function LibraryDashboard() {
     return ["All", ...Array.from(set)];
   }, [books]);
 
+  // Typing stays smooth because the lists follow a moment later
+  const catalogQuery = useDeferredValue(catalogSearch).toLowerCase().trim();
+  const circQuery = useDeferredValue(circSearch).toLowerCase().trim();
+
   // Filtered Books
   const filteredBooks = useMemo(() => {
     return books.filter(b => {
-      const q = catalogSearch.toLowerCase().trim();
+      const q = catalogQuery;
       const matchesQuery = !q || 
         b.title.toLowerCase().includes(q) ||
         b.author.toLowerCase().includes(q) ||
@@ -183,12 +199,12 @@ export default function LibraryDashboard() {
 
       return matchesQuery && matchesCat && matchesStock;
     });
-  }, [books, catalogSearch, selectedCategory, stockFilter]);
+  }, [books, catalogQuery, selectedCategory, stockFilter]);
 
   // Filtered Circulation
   const filteredCirculation = useMemo(() => {
     return circulation.filter(c => {
-      const q = circSearch.toLowerCase().trim();
+      const q = circQuery;
       const sName = `${c.student?.firstName || ''} ${c.student?.lastName || ''}`.toLowerCase();
       const sId = (c.student?.studentId || '').toLowerCase();
       const sAdm = (c.student?.admissionNumber || '').toLowerCase();
@@ -200,7 +216,15 @@ export default function LibraryDashboard() {
 
       return matchesQuery && matchesStatus;
     });
-  }, [circulation, circSearch, circStatusFilter]);
+  }, [circulation, circQuery, circStatusFilter]);
+
+  const [visibleBooks, endOfBooks] = useShowMore(filteredBooks);
+  const [visibleCirculation, endOfCirculation] = useShowMore(filteredCirculation, 40);
+
+  const issueBookOptions = useMemo(() => activeTab !== "issue" ? [] : books.filter(b => b.available > 0).map(b => ({
+    value: b._id,
+    label: `${b.title} — Shelf: ${b.shelf || 'N/A'} (${b.available} copies free)`
+  })), [activeTab, books]);
 
   // Quick Seed 10 Demo Books
   const handleSeedBooks = async () => {
@@ -501,15 +525,6 @@ export default function LibraryDashboard() {
     setActiveTab("issue");
   };
 
-  if (loading) {
-    return (
-      <div className="flex flex-col justify-center items-center h-full min-h-[500px] space-y-4">
-        <div className="w-12 h-12 border-4 border-rose-500/20 border-t-rose-600 rounded-full animate-spin"></div>
-        <p className="text-slate-500 font-bold text-sm tracking-wide animate-pulse">Synchronizing College Library & Catalog Database...</p>
-      </div>
-    );
-  }
-
   // Summary Metrics
   const totalCatalogStock = stats?.totalStock || books.reduce((acc, b) => acc + (b.total || 0), 0);
   const totalAvailable = stats?.availableBooksCount || books.reduce((acc, b) => acc + (b.available || 0), 0);
@@ -517,17 +532,17 @@ export default function LibraryDashboard() {
   const totalOverdue = circulation.filter(c => c.status === 'Overdue' || c.displayStatus === 'Overdue' || (c.status === 'Active' && new Date(c.dueDate) < new Date())).length;
   const totalFines = circulation.reduce((acc, c) => acc + (c.fine || 0), 0);
 
+  // Numbers appear only once they are known, never as a passing zero
+  const known = (value: string | number) => loading ? "…" : problem && !stats ? "—" : value;
+
   return (
-    <div className="max-w-7xl mx-auto space-y-8 pb-16 font-sans text-slate-800">
+    <div className="maya-menus max-w-7xl mx-auto space-y-8 pb-16 font-sans text-slate-800">
       
       {/* Toast Notification */}
-      <AnimatePresence>
+      <>
         {toastMessage && (
-          <motion.div 
-            initial={{ opacity: 0, y: -20, scale: 0.95 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: -20, scale: 0.95 }}
-            className={`fixed top-6 right-6 z-50 px-5 py-3.5 rounded-2xl shadow-xl flex items-center gap-3 text-sm font-bold border backdrop-blur-md ${
+          <div 
+            className={`maya-enter fixed top-6 right-6 z-50 px-5 py-3.5 rounded-2xl shadow-xl flex items-center gap-3 text-sm font-bold border backdrop-blur-md ${
               toastMessage.type === 'success' ? 'bg-emerald-600 text-white border-emerald-500' :
               toastMessage.type === 'error' ? 'bg-rose-600 text-white border-rose-500' :
               'bg-slate-900 text-white border-slate-700'
@@ -537,15 +552,13 @@ export default function LibraryDashboard() {
             {toastMessage.type === 'error' && <AlertCircle className="w-5 h-5 text-rose-200" />}
             {toastMessage.type === 'info' && <Sparkles className="w-5 h-5 text-amber-200" />}
             <span>{toastMessage.text}</span>
-          </motion.div>
+          </div>
         )}
-      </AnimatePresence>
+      </>
 
       {/* Top Hero Banner */}
-      <motion.div 
-        initial={{ opacity: 0, y: 15 }}
-        animate={{ opacity: 1, y: 0 }}
-        className="bg-gradient-to-r from-rose-700 via-pink-600 to-indigo-700 rounded-3xl p-8 text-white shadow-xl shadow-rose-900/10 relative overflow-hidden"
+      <div 
+        className="maya-enter bg-gradient-to-r from-rose-700 via-pink-600 to-indigo-700 rounded-3xl p-8 text-white shadow-xl shadow-rose-900/10 relative overflow-hidden"
       >
         <div className="absolute right-0 top-0 w-96 h-96 bg-white/10 rounded-full blur-3xl -translate-y-1/2 translate-x-1/3 pointer-events-none"></div>
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
@@ -576,7 +589,7 @@ export default function LibraryDashboard() {
             </button>
 
             <button 
-              onClick={fetchData}
+              onClick={handleRefresh}
               disabled={actionLoading}
               className="p-2.5 bg-white/15 hover:bg-white/25 active:scale-95 text-white border border-white/20 rounded-2xl transition-all shadow-sm"
               title="Refresh Records"
@@ -597,8 +610,8 @@ export default function LibraryDashboard() {
         {/* Tab Switcher Bar */}
         <div className="flex flex-wrap gap-2 mt-8 pt-6 border-t border-white/15">
           {[
-            { id: "catalog", label: "Catalog & Books", icon: Book, badge: books.length },
-            { id: "circulation", label: "Circulation & Loans", icon: BookCheck, badge: circulation.length },
+            { id: "catalog", label: "Catalog & Books", icon: Book, badge: loading ? undefined : books.length },
+            { id: "circulation", label: "Circulation & Loans", icon: BookCheck, badge: loading ? undefined : circulation.length },
             { id: "issue", label: "Fast Issue Desk", icon: UserCheck },
             { id: "analytics", label: "Shelf Map & Analytics", icon: Layers }
           ].map((tab) => {
@@ -627,7 +640,7 @@ export default function LibraryDashboard() {
             );
           })}
         </div>
-      </motion.div>
+      </div>
 
       {/* KPI Cards Row */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4 lg:gap-6">
@@ -636,10 +649,10 @@ export default function LibraryDashboard() {
             <div className="p-2.5 rounded-2xl bg-blue-50 text-blue-600">
               <Book className="w-5 h-5" />
             </div>
-            <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider">{books.length} Titles</span>
+            <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider">{known(books.length)} Titles</span>
           </div>
           <p className="text-xs font-bold text-slate-400 mb-0.5">Total Physical Copies</p>
-          <div className="text-2xl lg:text-3xl font-black text-slate-800">{totalCatalogStock}</div>
+          <div className="text-2xl lg:text-3xl font-black text-slate-800">{known(totalCatalogStock)}</div>
         </div>
 
         <div className="bg-white p-5 rounded-3xl border border-slate-100 shadow-[0_8px_30px_rgba(0,0,0,0.03)] hover:shadow-[0_8px_30px_rgba(0,0,0,0.06)] transition-all">
@@ -648,11 +661,11 @@ export default function LibraryDashboard() {
               <BookCheck className="w-5 h-5" />
             </div>
             <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full">
-              {totalCatalogStock ? Math.round((totalAvailable / totalCatalogStock) * 100) : 0}% In Shelf
+              {known(totalCatalogStock ? Math.round((totalAvailable / totalCatalogStock) * 100) : 0)}% In Shelf
             </span>
           </div>
           <p className="text-xs font-bold text-slate-400 mb-0.5">Available to Issue</p>
-          <div className="text-2xl lg:text-3xl font-black text-emerald-600">{totalAvailable}</div>
+          <div className="text-2xl lg:text-3xl font-black text-emerald-600">{known(totalAvailable)}</div>
         </div>
 
         <div className="bg-white p-5 rounded-3xl border border-slate-100 shadow-[0_8px_30px_rgba(0,0,0,0.03)] hover:shadow-[0_8px_30px_rgba(0,0,0,0.06)] transition-all">
@@ -663,7 +676,7 @@ export default function LibraryDashboard() {
             <span className="text-[10px] font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-full">Active</span>
           </div>
           <p className="text-xs font-bold text-slate-400 mb-0.5">Currently Borrowed</p>
-          <div className="text-2xl lg:text-3xl font-black text-indigo-600">{totalActiveIssues}</div>
+          <div className="text-2xl lg:text-3xl font-black text-indigo-600">{known(totalActiveIssues)}</div>
         </div>
 
         <div className="bg-white p-5 rounded-3xl border border-slate-100 shadow-[0_8px_30px_rgba(0,0,0,0.03)] hover:shadow-[0_8px_30px_rgba(0,0,0,0.06)] transition-all">
@@ -677,7 +690,7 @@ export default function LibraryDashboard() {
           </div>
           <p className="text-xs font-bold text-slate-400 mb-0.5">Overdue Loans</p>
           <div className={`text-2xl lg:text-3xl font-black ${totalOverdue > 0 ? 'text-rose-600' : 'text-slate-800'}`}>
-            {totalOverdue}
+            {known(totalOverdue)}
           </div>
         </div>
 
@@ -689,21 +702,25 @@ export default function LibraryDashboard() {
             <span className="text-[10px] font-bold text-purple-600 bg-purple-50 px-2 py-0.5 rounded-full">Dues</span>
           </div>
           <p className="text-xs font-bold text-slate-400 mb-0.5">Accumulated Fines</p>
-          <div className="text-2xl lg:text-3xl font-black text-purple-700">₹{totalFines.toLocaleString('en-IN')}</div>
+          <div className="text-2xl lg:text-3xl font-black text-purple-700">{known(`₹${totalFines.toLocaleString('en-IN')}`)}</div>
         </div>
       </div>
 
+      {problem && (
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm font-semibold text-amber-900">
+          <AlertCircle className="w-5 h-5 shrink-0 text-amber-600" />
+          <span>Some library records could not load. {problem}</span>
+        </div>
+      )}
+
       {/* WORKSPACE TABS CONTENT */}
-      <AnimatePresence mode="wait">
+      <>
         
         {/* TAB 1: CATALOG & INVENTORY */}
         {activeTab === "catalog" && (
-          <motion.div
+          <div
             key="catalog"
-            initial={{ opacity: 0, y: 15 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -15 }}
-            className="space-y-6"
+            className="maya-enter space-y-6"
           >
             {/* Filter and Search Bar */}
             <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-[0_8px_30px_rgba(0,0,0,0.03)] flex flex-col lg:flex-row gap-4 lg:items-center justify-between">
@@ -772,7 +789,7 @@ export default function LibraryDashboard() {
             {/* Quick Result Counter */}
             <div className="flex justify-between items-center px-2">
               <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">
-                Showing {filteredBooks.length} of {books.length} Books
+                Showing {known(filteredBooks.length)} of {known(books.length)} Books
               </span>
               {(catalogSearch || selectedCategory !== "All" || stockFilter !== "all") && (
                 <button 
@@ -785,7 +802,12 @@ export default function LibraryDashboard() {
             </div>
 
             {/* Empty State */}
-            {filteredBooks.length === 0 && (
+            {loading && books.length === 0 && (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 animate-pulse" role="status" aria-label="Loading books">
+                {[1, 2, 3].map(card => <div key={card} className="h-64 rounded-3xl border border-slate-100 bg-white" />)}
+              </div>
+            )}
+            {!loading && filteredBooks.length === 0 && (
               <div className="bg-white rounded-3xl p-12 text-center border border-slate-100 shadow-[0_8px_30px_rgba(0,0,0,0.03)] space-y-4">
                 <div className="w-16 h-16 rounded-full bg-rose-50 text-rose-500 flex items-center justify-center mx-auto">
                   <BookX className="w-8 h-8" />
@@ -816,14 +838,13 @@ export default function LibraryDashboard() {
             {/* CARDS VIEW */}
             {catalogViewMode === "cards" && filteredBooks.length > 0 && (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {filteredBooks.map((book) => {
+                {visibleBooks.map((book) => {
                   const isOutOfStock = book.available <= 0;
                   const percentAvailable = book.total > 0 ? Math.round((book.available / book.total) * 100) : 0;
 
                   return (
-                    <motion.div 
+                    <div 
                       key={book._id}
-                      layout
                       className="bg-white rounded-3xl p-6 border border-slate-100 shadow-[0_8px_30px_rgba(0,0,0,0.03)] hover:shadow-[0_12px_40px_rgba(0,0,0,0.08)] transition-all flex flex-col justify-between group"
                     >
                       <div>
@@ -941,7 +962,7 @@ export default function LibraryDashboard() {
                         </div>
                       </div>
 
-                    </motion.div>
+                    </div>
                   );
                 })}
               </div>
@@ -964,7 +985,7 @@ export default function LibraryDashboard() {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 text-sm">
-                      {filteredBooks.map((book) => (
+                      {visibleBooks.map((book) => (
                         <tr key={book._id} className="hover:bg-slate-50/80 transition-colors">
                           <td className="py-4 px-6">
                             <p className="font-black text-slate-800 text-sm">{book.title}</p>
@@ -1019,17 +1040,15 @@ export default function LibraryDashboard() {
                 </div>
               </div>
             )}
-          </motion.div>
+            {endOfBooks}
+          </div>
         )}
 
         {/* TAB 2: CIRCULATION & ACTIVE LOANS */}
         {activeTab === "circulation" && (
-          <motion.div
+          <div
             key="circulation"
-            initial={{ opacity: 0, y: 15 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -15 }}
-            className="space-y-6"
+            className="maya-enter space-y-6"
           >
             {/* Search & Status Filter */}
             <div className="bg-white p-6 rounded-3xl border border-slate-100 shadow-[0_8px_30px_rgba(0,0,0,0.03)] flex flex-col md:flex-row gap-4 items-center justify-between">
@@ -1083,7 +1102,7 @@ export default function LibraryDashboard() {
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-sm">
                     {filteredCirculation.length > 0 ? (
-                      filteredCirculation.map((issue) => {
+                      visibleCirculation.map((issue) => {
                         const isReturned = issue.status === 'Returned';
                         const isOverdue = issue.status === 'Overdue' || issue.displayStatus === 'Overdue' || (!isReturned && new Date(issue.dueDate) < new Date());
                         
@@ -1195,7 +1214,7 @@ export default function LibraryDashboard() {
                     ) : (
                       <tr>
                         <td colSpan={7} className="py-12 text-center text-slate-400 font-semibold">
-                          No circulation records matching current criteria.
+                          {loading ? "Loading circulation records…" : "No circulation records matching current criteria."}
                         </td>
                       </tr>
                     )}
@@ -1203,17 +1222,15 @@ export default function LibraryDashboard() {
                 </table>
               </div>
             </div>
-          </motion.div>
+            {endOfCirculation}
+          </div>
         )}
 
         {/* TAB 3: FAST ISSUE DESK */}
         {activeTab === "issue" && (
-          <motion.div
+          <div
             key="issue"
-            initial={{ opacity: 0, y: 15 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -15 }}
-            className="grid grid-cols-1 lg:grid-cols-2 gap-8"
+            className="maya-enter grid grid-cols-1 lg:grid-cols-2 gap-8"
           >
             {/* Step 1: Student Lookup */}
             <div className="bg-white p-8 rounded-3xl border border-slate-100 shadow-[0_8px_30px_rgba(0,0,0,0.03)] space-y-6">
@@ -1246,7 +1263,7 @@ export default function LibraryDashboard() {
 
               {/* Student Search Candidates */}
               {studentSearchResults.length > 0 && (
-                <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                <div className="space-y-2">
                   <p className="text-[11px] font-bold text-slate-400 uppercase">Found Candidates:</p>
                   {studentSearchResults.map((st) => (
                     <div 
@@ -1315,18 +1332,14 @@ export default function LibraryDashboard() {
               {/* Book Select Dropdown */}
               <div className="space-y-1.5">
                 <label className="text-xs font-bold text-slate-700">Available Book *</label>
-                <select 
+                <PickerMenu
                   value={issueBookId}
-                  onChange={(e) => setIssueBookId(e.target.value)}
-                  className="w-full bg-slate-50 border-0 rounded-2xl px-4 py-3.5 text-sm font-bold text-slate-800 outline-none ring-2 ring-transparent focus:ring-rose-200 transition-all cursor-pointer"
-                >
-                  <option value="">-- Choose an available book from catalog --</option>
-                  {books.filter(b => b.available > 0).map((b) => (
-                    <option key={b._id} value={b._id}>
-                      {b.title} — Shelf: {b.shelf || 'N/A'} ({b.available} copies free)
-                    </option>
-                  ))}
-                </select>
+                  options={issueBookOptions}
+                  placeholder="-- Choose an available book from catalog --"
+                  searchLabel="Search by title or shelf"
+                  onChange={setIssueBookId}
+                  className="bg-slate-50 border-0 rounded-2xl px-4 py-3.5 text-sm font-bold text-slate-800 outline-none ring-2 ring-transparent focus:ring-rose-200 transition-all"
+                />
               </div>
 
               {/* Selected Book Quick Preview */}
@@ -1397,17 +1410,14 @@ export default function LibraryDashboard() {
                 <span>Confirm & Issue Book to Student</span>
               </button>
             </div>
-          </motion.div>
+          </div>
         )}
 
         {/* TAB 4: SHELF MAP & ANALYTICS */}
         {activeTab === "analytics" && (
-          <motion.div
+          <div
             key="analytics"
-            initial={{ opacity: 0, y: 15 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -15 }}
-            className="space-y-8"
+            className="maya-enter space-y-8"
           >
             {/* Top Row: Category Breakdown */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
@@ -1473,20 +1483,17 @@ export default function LibraryDashboard() {
               </div>
 
             </div>
-          </motion.div>
+          </div>
         )}
 
-      </AnimatePresence>
+      </>
 
       {/* ADD / EDIT BOOK MODAL */}
-      <AnimatePresence>
+      <>
         {showBookModal && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
-            <motion.div 
-              initial={{ opacity: 0, scale: 0.95, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="bg-white rounded-3xl p-8 max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-slate-100"
+            <div 
+              className="maya-enter bg-white rounded-3xl p-8 max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-slate-100"
             >
               <div className="flex justify-between items-center pb-6 border-b border-slate-100 mb-6">
                 <div>
@@ -1658,10 +1665,10 @@ export default function LibraryDashboard() {
                   </button>
                 </div>
               </form>
-            </motion.div>
+            </div>
           </div>
         )}
-      </AnimatePresence>
+      </>
 
     </div>
   );

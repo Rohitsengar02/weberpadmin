@@ -3,6 +3,7 @@ import { readQuery, query as pgQuery } from "@/lib/postgres";
 import { mapPgStudents, mapPgStudent } from "@/lib/studentMapper";
 import { getCache, setCache, delCachePattern, DEFAULT_CACHE_TTL } from "@/lib/redis";
 import crypto from "crypto";
+import { compressedJson } from "@/lib/compressedJson";
 
 export const dynamic = 'force-dynamic';
 
@@ -118,10 +119,11 @@ export async function GET(request: Request) {
                CASE WHEN lower(trim(last_name)) = 'student' THEN '' ELSE trim(last_name) END AS "lastName",
                student_id AS "studentId", admission_number AS "admissionNumber",
                selected_semester AS "selectedSemester", batch, session_year AS "sessionYear",
-               admission_year AS "admissionYear", email, mobile, selected_program AS "selectedProgram"
+               admission_year AS "admissionYear", email, mobile, selected_program AS "selectedProgram",
+               selected_branch AS "selectedBranch"
         FROM students s ${whereSQL} ORDER BY created_at DESC, id
       `, values);
-      return NextResponse.json(rows);
+      return compressedJson(request, rows);
     }
 
     // 1. Check Upstash Redis cache (unless manual bust requested)

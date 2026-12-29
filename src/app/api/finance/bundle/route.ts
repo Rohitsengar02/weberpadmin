@@ -4,6 +4,7 @@ import { mapPgStudents } from "@/lib/studentMapper";
 import { mapPgTransactions, mapPgPayouts } from "@/lib/financeMapper";
 import { readSnapshot } from "@/lib/redis";
 import { getStaffDirectory } from "@/lib/staffDirectory";
+import { compressedJson } from "@/lib/compressedJson";
 
 export const dynamic = 'force-dynamic';
 
@@ -15,7 +16,7 @@ export async function GET(request: Request) {
     const bust = searchParams.get("bust") === "true" || searchParams.get("refresh") === "true";
 
     const { data, source } = await readSnapshot(FINANCE_BUNDLE_CACHE_KEY, loadFinance, bust);
-    return NextResponse.json(data, {
+    return compressedJson(request, data, {
       headers: { "X-Cache-Source": source, "Cache-Control": "private, no-store" }
     });
   } catch (error) {
