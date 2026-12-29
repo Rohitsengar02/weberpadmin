@@ -59,8 +59,10 @@ async function loadReport() {
                    sum(amount) AS total FROM payments GROUP BY 1, 2 ORDER BY 2
           ) t) AS monthly,
           ARRAY(SELECT row_to_json(t) FROM (
-            SELECT to_char(payment_date, 'DD Mon') AS day_name, payment_date::date AS p_date,
-                   count(*) AS count, sum(amount) AS total FROM payments GROUP BY 1, 2 ORDER BY 2
+            SELECT to_char(p_date, 'DD Mon') AS day_name, to_char(p_date, 'YYYY-MM-DD') AS p_date,
+                   count(*) AS count, sum(amount) AS total
+            FROM (SELECT amount, (payment_date::timestamptz AT TIME ZONE 'Asia/Kolkata')::date AS p_date FROM payments) d
+            GROUP BY d.p_date ORDER BY d.p_date
           ) t) AS daily,
           ARRAY(SELECT row_to_json(t) FROM (
             SELECT coalesce(nullif(category_name, ''), 'Other') AS name, sum(amount) AS amount
@@ -76,7 +78,8 @@ async function loadReport() {
           ) t) AS staff,
           ARRAY(SELECT row_to_json(t) FROM (
             SELECT id AS "_id", first_name AS "firstName", last_name AS "lastName",
-                   selected_program AS "selectedProgram", status, created_at AS "createdAt"
+                   selected_program AS "selectedProgram", status, created_at AS "createdAt",
+                   coalesce((SELECT c.name FROM courses c WHERE c.id = selected_program LIMIT 1), selected_program) AS "programName"
             FROM applications ORDER BY created_at DESC, id LIMIT 10
           ) t) AS applications,
           ARRAY(SELECT row_to_json(t) FROM (SELECT status AS name,count(*)::int AS value FROM applications GROUP BY status ORDER BY status) t) AS application_counts,
@@ -123,14 +126,16 @@ async function loadReport() {
     // Fee collection distribution
     const feeData = report.categories.map((row: {name: string; amount: number}, index: number) => ({
         name: row.name,
+        amount: Number(row.amount) || 0,
         value: Number((row.amount / 100000).toFixed(2)),
         color: palette[index % palette.length],
         percent: report.collected ? Math.round(row.amount / report.collected * 100) + '%' : '0%'
     }));
 
     // Process Fee Inflow Trends (Daily & Monthly)
-    const feeTrendDaily: {name: string; amount: number; amountLakhs: number; count: number}[] = report.daily.map((r: any) => ({
+    const feeTrendDaily: {name: string; date: string; amount: number; amountLakhs: number; count: number}[] = report.daily.map((r: any) => ({
         name: r.day_name,
+        date: r.p_date,
         amount: Number(r.total) || 0,
         amountLakhs: Number(((Number(r.total) || 0) / 100000).toFixed(2)),
         count: Number(r.count) || 0

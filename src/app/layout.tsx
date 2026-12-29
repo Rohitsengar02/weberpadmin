@@ -7,11 +7,15 @@ import "./globals.css";
 const geistSans = Geist({
   variable: "--font-geist-sans",
   subsets: ["latin"],
+  // Most pages use the device's own font, so fetch these only where they are used.
+  preload: false,
 });
 
 const geistMono = Geist_Mono({
   variable: "--font-geist-mono",
   subsets: ["latin"],
+  // Most pages use the device's own font, so fetch these only where they are used.
+  preload: false,
 });
 
 export const metadata: Metadata = {

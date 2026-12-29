@@ -2,7 +2,7 @@
 
 import AdminSidebar, { menuItems } from "@/components/AdminSidebar";
 import Link from "next/link";
-import { Bell, Search, X } from "lucide-react";
+import { Bell, Menu, Search, X } from "lucide-react";
 import { usePathname } from "next/navigation";
 import { useState, useEffect, useRef } from "react";
 
@@ -16,6 +16,9 @@ export default function DashboardLayout({
 
   const palette = useRef<HTMLDialogElement>(null);
   const [search, setSearch] = useState("");
+  const drawer = useRef<HTMLDialogElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const openMenu = () => { setMenuOpen(true); drawer.current?.showModal(); };
   const destinations = menuItems.flatMap(group => group.items);
   const current = destinations.filter(item => pathname === item.path || pathname.startsWith(item.path + "/"))
     .sort((a,b) => b.path.length - a.path.length)[0];
@@ -80,9 +83,20 @@ export default function DashboardLayout({
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Header */}
         <header className="maya-toolbar">
+          <button type="button" className="maya-menu-button" aria-label="Open menu" onClick={openMenu}><Menu size={20}/></button>
+          <dialog ref={drawer} className="maya-drawer" aria-label="Menu" onClose={() => setMenuOpen(false)}
+            onClick={event => {
+              const target = event.target as Element;
+              if (target === event.currentTarget || target.closest("a")) drawer.current?.close();
+            }}>
+            {menuOpen && <>
+              <button type="button" aria-label="Close menu" onClick={() => drawer.current?.close()}><X size={18}/></button>
+              <AdminSidebar />
+            </>}
+          </dialog>
           <div className="maya-location"><span>Maya ERP</span><span aria-hidden="true">/</span><strong>{current?.name || "Administration"}</strong></div>
           <div className="flex items-center gap-3">
-            <button type="button" className="maya-find" onClick={openSearch}><Search size={16}/> <span>Find a page</span></button>
+            <button type="button" className="maya-find" aria-label="Find a page" onClick={openSearch}><Search size={16}/> <span>Find a page</span></button>
             <dialog ref={palette} className="maya-palette">
               <div className="flex items-center gap-3"><Search size={18}/><input autoFocus aria-label="Find a page" placeholder="Find a page…" value={search} onChange={event=>setSearch(event.target.value)} />
                 <button aria-label="Close navigation" onClick={()=>palette.current?.close()}><X size={18}/></button></div>
