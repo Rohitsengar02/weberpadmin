@@ -27,6 +27,7 @@ const pageData: Record<string, string[]> = {
   "/dashboard/reports": ["/api/reports"],
   "/office": ["/api/reports"],
   "/office/reports": ["/api/reports"],
+  "/office/finance": ["/api/finance/stats", "/api/finance/transactions", "/api/finance/payouts", "/api/users/staff", "/api/branches", "/api/courses"],
   "/office/students": ["/api/students", "/api/branches", "/api/courses"],
   "/office/admissions": ["/api/applications", "/api/courses"],
   "/office/staff": ["/api/users"],
@@ -52,8 +53,8 @@ const pageData: Record<string, string[]> = {
 
 // The pages people open most, fetched one at a time once a portal is idle.
 const warm: Record<string, string[]> = {
-  dashboard: ["/dashboard/students", "/dashboard/academics", "/dashboard/admissions", "/dashboard/transport", "/dashboard/users"],
-  office: ["/office/admissions", "/office/staff"],
+  dashboard: ["/dashboard/finance", "/dashboard/students", "/dashboard/academics", "/dashboard/admissions", "/dashboard/transport", "/dashboard/users"],
+  office: ["/office/finance", "/office/admissions", "/office/staff"],
   library: ["/library/books", "/library/fines"],
   lab: ["/lab/inventory"],
   staff: ["/staff/students", "/staff/timetable"]

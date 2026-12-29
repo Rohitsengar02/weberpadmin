@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { ArrowLeft, Save, Plus, Trash2, ChevronDown, ChevronRight, CheckCircle2, Loader2, DollarSign } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
+import { referenceFetch } from "@/lib/liveData";
 
 const PREDEFINED_FEES = [
   "Admission Fee",
@@ -40,7 +41,7 @@ export default function CourseFeeStructureBuilder() {
   useEffect(() => {
     Promise.all([
       fetch(`/api/courses/${courseId}`).then(res => res.json()),
-      fetch(`/api/students?view=picker&selectedProgram=${courseId}`).then(res => res.json()).catch(() => [])
+      referenceFetch(`/api/students?view=picker&selectedProgram=${courseId}`).then(res => res.json()).catch(() => [])
     ])
       .then(([data, studentsData]) => {
         setCourse(data);
