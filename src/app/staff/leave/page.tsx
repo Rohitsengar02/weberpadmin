@@ -3,8 +3,10 @@
 import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import { Calendar, Plus, Clock, CheckCircle2, XCircle, AlertCircle, Loader2 } from "lucide-react";
+import { useLiveFetch } from "@/lib/liveData";
 
 export default function StaffLeaveScreen() {
+  const [liveFetch, live] = useLiveFetch();
   const [leaves, setLeaves] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -18,7 +20,7 @@ export default function StaffLeaveScreen() {
 
   const fetchLeaves = async () => {
     try {
-      const res = await fetch("/api/staff/leave");
+      const res = await liveFetch("/api/staff/leave");
       if (res.ok) {
         const data = await res.json();
         setLeaves(data.leaves || []);
@@ -32,7 +34,7 @@ export default function StaffLeaveScreen() {
 
   useEffect(() => {
     fetchLeaves();
-  }, []);
+  }, [live]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

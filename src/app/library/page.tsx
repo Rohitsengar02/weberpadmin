@@ -10,8 +10,10 @@ import {
   Library
 } from "lucide-react";
 import dayjs from "dayjs";
+import { useLiveFetch } from "@/lib/liveData";
 
 export default function LibraryDashboard() {
+  const [liveFetch, live] = useLiveFetch();
   const [stats, setStats] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [notifTab, setNotifTab] = useState("Todays");
@@ -19,7 +21,7 @@ export default function LibraryDashboard() {
   useEffect(() => {
     const fetchDashboard = async () => {
       try {
-        const res = await fetch("/api/library/stats");
+        const res = await liveFetch("/api/library/stats");
         if (res.ok) {
           setStats(await res.json());
         }
@@ -30,7 +32,7 @@ export default function LibraryDashboard() {
       }
     };
     fetchDashboard();
-  }, []);
+  }, [live]);
 
   if (isLoading) {
     return (

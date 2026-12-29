@@ -314,3 +314,10 @@ body {
 .campus-message{background:white;border:1px solid #d8e4f6;border-radius:18px;padding:clamp(20px,4vw,44px);max-width:800px}.campus-message h1{font-size:28px;font-weight:700}.campus-message p{margin:10px 0 18px}.campus-message a{color:#154fb9;text-decoration:underline}
 .campus-frame dialog{margin:0;height:100dvh;max-height:100dvh;width:min(84vw,300px)}.campus-frame dialog::backdrop{background:#0b244a70}
 @media(max-width:880px){.campus-frame{display:block}.campus-frame>aside{display:none}.campus-toolbar button{display:flex}.campus-content{padding:12px}}
+
+/* Fast loads should not flash a placeholder: show one only after a short wait. */
+@keyframes maya-placeholder-in { from { opacity: 0; } }
+.animate-pulse { animation: var(--animate-pulse), maya-placeholder-in 120ms ease-out 200ms backwards; }
+@media (prefers-reduced-motion: no-preference) {
+  .motion-safe\:animate-pulse { animation: var(--animate-pulse), maya-placeholder-in 120ms ease-out 200ms backwards; }
+}

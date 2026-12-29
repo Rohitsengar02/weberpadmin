@@ -45,9 +45,12 @@ import {
   Check,
   Download
 } from "lucide-react";
-import ReceiptModal from "@/components/ReceiptModal";
+import dynamic from "next/dynamic";
+import { useLiveFetch } from "@/lib/liveData";
+import { applyFeePayment, feeHeadKey, hasFeeData, type FeeHeadPayment } from "@/lib/feeAllocation";
 
-const LOCAL_CACHE_KEY = "mayacollage_finance_master_cache";
+const ReceiptModal = dynamic(() => import("@/components/ReceiptModal"), { ssr: false });
+
 const FINANCE_FILTERS_KEY = "mayacollage_finance_filters_state";
 
 function getInitialFinanceFilter(paramKey: string, storageKey: string, fallback: any) {
@@ -252,6 +255,7 @@ function CollectFeeModalSkeleton() {
 }
 
 export default function FinanceDashboard() {
+  const [liveFetch, live] = useLiveFetch();
   const router = useRouter();
 
   const [activeTab, setActiveTab] = useState<
@@ -331,6 +335,12 @@ export default function FinanceDashboard() {
   const [selectedAddonFees, setSelectedAddonFees] = useState<Array<{ code: string; name: string; amount: number; type?: string }>>([]);
   const [otherFeesSearch, setOtherFeesSearch] = useState("");
 
+  // Heads ticked for this receipt (key -> amount typed) and heads added from the
+  // fee categories that the student's year does not have yet
+  const [headPays, setHeadPays] = useState<Record<string, string>>({});
+  const [extraHeads, setExtraHeads] = useState<Array<{ code: string; name: string; amount: number }>>([]);
+  const payingByHead = Object.keys(headPays).length > 0;
+
   const [feeForm, setFeeForm] = useState({
     studentId: "",
     year: 1,
@@ -409,8 +419,8 @@ export default function FinanceDashboard() {
     if (showLoader && !stats.totalReceivable) setIsLoading(true);
     if (forceBust) setIsRefreshing(true);
     try {
-      const bundleUrl = forceBust ? "/api/finance/bundle?bust=true" : "/api/finance/bundle";
-      const bundleRes = await fetch(bundleUrl);
+      // 1. Everything the page needs in one request
+      const bundleRes = await liveFetch("/api/finance/bundle", forceBust);
       if (bundleRes.ok) {
         const bundle = await bundleRes.json();
         if (bundle && bundle.stats) {
@@ -474,11 +484,6 @@ export default function FinanceDashboard() {
 
   useEffect(() => {
     if (typeof window !== "undefined") {
-      try {
-        localStorage.removeItem(LOCAL_CACHE_KEY);
-        sessionStorage.removeItem(LOCAL_CACHE_KEY);
-      } catch { /* Browser storage can be disabled. */ }
-
       // 1b. Restore saved active filters & scroll position (e.g. returning from Student profile)
       try {
         const savedFiltersRaw = sessionStorage.getItem(FINANCE_FILTERS_KEY);
@@ -509,8 +514,12 @@ export default function FinanceDashboard() {
       }
     }
 
-    fetchData(true);
   }, []);
+
+  // Shows the last copy at once and runs again when newer data arrives
+  useEffect(() => {
+    fetchData(true);
+  }, [live]);
 
   // Check URL parameters to auto-open Collect Fee modal for a specific student
   useEffect(() => {
@@ -1754,6 +1763,7 @@ export default function FinanceDashboard() {
       setFeeCategorySearch("");
       setIsFeeCatDropdownOpen(false);
       setSelectedAddonFees([]);
+      clearHeadSelection();
       setOtherFeesSearch("");
       setFeeForm({
         studentId,
@@ -1841,7 +1851,7 @@ export default function FinanceDashboard() {
       } catch (e) {}
     }
 
-    if (rawFees && Array.isArray(rawFees.years) && rawFees.years.length > 0) {
+    if (hasFeeData(rawFees?.years)) {
       setEditFeeYears(parseLedgerYearsToEditFeeYears(rawFees.years));
       setIsLoadingFeeStructure(false);
 
@@ -1866,10 +1876,10 @@ export default function FinanceDashboard() {
     try {
       const res = await fetch(`/api/finance/student-account/${studentId}`);
       const data = await res.json();
-      if (res.ok && data?.ledger?.years && data.ledger.years.length > 0) {
+      if (res.ok && Array.isArray(data?.years) && data.years.length > 0) {
         statementCacheRef.current[studentId] = data;
         try { sessionStorage.setItem(`statement_cache_${studentId}`, JSON.stringify(data)); } catch (e) {}
-        setEditFeeYears(parseLedgerYearsToEditFeeYears(data.ledger.years));
+        setEditFeeYears(parseLedgerYearsToEditFeeYears(data.years));
       } else {
         const sCourseId = typeof target.selectedProgram === "object" ? target.selectedProgram?._id : (target.selectedProgram || target.selected_program);
         const courseObj = courses.find(c => (c._id || c.id) === sCourseId);
@@ -2051,22 +2061,129 @@ export default function FinanceDashboard() {
     }
   };
 
+  // Heads of the selected year, with what each one receives from this payment.
+  // Runs the same rules as the payment API, so the preview matches the receipt.
+  const feePreview = useMemo(() => {
+    const year = editFeeYears.find(y => y.year === feeForm.year);
+    const heads: any[] = (year?.components || []).map((c: any) => ({
+      name: c.category || "Fee Item", code: "", amount: Number(c.amount) || 0, paid: Number(c.paid) || 0, isAddon: false, isNew: false
+    }));
+    const merge = (item: { code: string; name: string; amount: number }, isAddon: boolean) => {
+      const match = heads.find(h => [item.name, item.code].some(n => feeHeadKey(n) === feeHeadKey(h.name)));
+      if (match) {
+        if (isAddon) {
+          match.amount = Math.max(match.paid, Number(item.amount) || 0);
+          match.isAddon = true;
+        }
+      } else {
+        heads.push({ name: item.name, code: item.code, amount: Number(item.amount) || 0, paid: 0, isAddon, isNew: true });
+      }
+    };
+    selectedAddonFees.forEach(a => merge(a, true));
+    extraHeads.forEach(h => merge(h, false));
+
+    const rows = heads.map(h => {
+      const key = feeHeadKey(h.name);
+      const ticked = headPays[key] !== undefined;
+      const typed = Number(headPays[key]) || 0;
+      const amount = h.isNew ? Math.max(h.amount, typed) : h.amount;
+      return { ...h, key, ticked, amount, due: Math.max(0, amount - h.paid), paidNow: ticked ? typed : 0 };
+    });
+    const allocations: FeeHeadPayment[] = rows
+      .filter(r => r.ticked && r.paidNow > 0)
+      .map(r => ({ code: r.code || undefined, name: r.name, amount: r.paidNow, charge: r.amount, isAddon: r.isAddon }));
+    const total = Math.round(allocations.reduce((s, a) => s + a.amount, 0) * 100) / 100;
+
+    let error = "";
+    const amount = payingByHead ? total : Number(feeForm.amount) || 0;
+    if (amount > 0 && editFeeYears.length > 0) {
+      try {
+        const result = applyFeePayment({ years: structuredClone(editFeeYears) }, {
+          year: feeForm.year,
+          amount,
+          allocations: payingByHead ? allocations : [],
+          addonItems: selectedAddonFees,
+          category: feeForm.category,
+          categoryName: feeForm.categoryName
+        });
+        if (!payingByHead) {
+          rows.forEach(r => {
+            r.paidNow = result.find(x => x.year === feeForm.year && feeHeadKey(x.category) === r.key)?.paidNow || 0;
+          });
+        }
+      } catch (err: any) {
+        error = err.message;
+      }
+    }
+    return { rows, allocations, total, error };
+  }, [editFeeYears, feeForm.year, feeForm.amount, feeForm.category, feeForm.categoryName, selectedAddonFees, extraHeads, headPays, payingByHead]);
+
+  const clearHeadSelection = () => {
+    setHeadPays({});
+    setExtraHeads([]);
+  };
+
+  const payHeads = (rows: any[]) => {
+    setHeadPays(Object.fromEntries(rows.map(r => [r.key, String(r.due)])));
+  };
+
+  const toggleHead = (row: any) => {
+    // Unticking a head that was only added for this payment drops it again
+    if (row.ticked && row.isNew && !row.isAddon) {
+      setExtraHeads(prev => prev.filter(h => feeHeadKey(h.name) !== row.key));
+    }
+    setHeadPays(prev => {
+      const next = { ...prev };
+      if (next[row.key] !== undefined) delete next[row.key];
+      else next[row.key] = String(row.due);
+      return next;
+    });
+  };
+
+  // A head the year does not have yet is added and ticked, so it is charged and
+  // printed under its own name instead of being absorbed by another head.
+  const handlePickCategory = (cat: { code: string; name: string; due?: number; defaultAmount?: number }) => {
+    const row = feePreview.rows.find(r => r.key === feeHeadKey(cat.name));
+    if (!row || payingByHead) {
+      const rate = Number(cat.defaultAmount) || 0;
+      if (!row) setExtraHeads(prev => [...prev, { code: cat.code, name: cat.name, amount: rate }]);
+      setHeadPays(prev => ({ ...prev, [feeHeadKey(cat.name)]: row ? String(row.due) : rate > 0 ? String(rate) : "" }));
+    } else {
+      const auto = row.due || Number(cat.defaultAmount) || 0;
+      setFeeForm(prev => ({ ...prev, amount: auto > 0 ? String(auto) : prev.amount }));
+    }
+    setFeeForm(prev => ({ ...prev, category: cat.code, categoryName: cat.name }));
+    setIsFeeCatDropdownOpen(false);
+  };
+
   // Submit Payment
   const handleSubmitAddFee = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!feeForm.studentId || !feeForm.amount) {
+    const payAmount = payingByHead ? feePreview.total : Number(feeForm.amount) || 0;
+    if (!feeForm.studentId || payAmount <= 0) {
       alert("Please select a student and enter payment amount");
+      return;
+    }
+    if (feePreview.error) {
+      alert(feePreview.error);
       return;
     }
 
     setIsSubmittingFee(true);
     try {
-      const finalCategory = feeForm.category || "tuition";
+      const paidHeads = payingByHead ? feePreview.allocations : [];
+      const finalCategory = paidHeads.length > 0
+        ? (paidHeads[0].code || paidHeads[0].name.toLowerCase().replace(/[^a-z0-9]/g, "_"))
+        : (feeForm.category || "tuition");
       const selectedCatObj = categories.find(c => c.code === finalCategory);
-      const catLabel = selectedCatObj?.name || feeForm.categoryName || "Tuition Fee";
+      const catLabel = paidHeads.length > 0
+        ? paidHeads.map(h => h.name).join(" + ")
+        : (selectedCatObj?.name || feeForm.categoryName || "Tuition Fee");
 
       const payload = {
         ...feeForm,
+        amount: payAmount,
+        allocations: paidHeads,
         receiptNumber: feeForm.receiptNumber?.trim() || undefined,
         category: finalCategory,
         categoryName: catLabel,
@@ -2089,7 +2206,7 @@ export default function FinanceDashboard() {
         showToast("Payment recorded & Official Receipt generated!");
         setIsAddFeeModalOpen(false);
 
-        const paidAmount = Number(feeForm.amount) || 0;
+        const paidAmount = payAmount;
 
         // 1. Instant Real-Time Student State Update
         if (data.student) {
@@ -2301,9 +2418,9 @@ export default function FinanceDashboard() {
             sessionYear: studentBatch,
             semester: data.transaction.semester || feeForm.semester,
             academicYear: `Year ${feeForm.year}`,
-            category: feeForm.category,
+            category: finalCategory,
             categoryName: data.transaction.categoryName || (selectedAddonFees.length > 0 ? `${catLabel} + ${selectedAddonFees.map(a => a.name).join(', ')}` : catLabel),
-            amount: Number(feeForm.amount),
+            amount: paidAmount,
             totalDue: yearGrossTotal,
             totalPaid: yearPaidTotal,
             remainingDue: yearRemainingBal,
@@ -2317,11 +2434,12 @@ export default function FinanceDashboard() {
             items: [
               {
                 description: `${data.transaction.categoryName || catLabel} (Year ${feeForm.year}, Sem ${feeForm.semester})`,
-                amount: Number(feeForm.amount)
+                amount: paidAmount
               }
             ]
           });
           setSelectedAddonFees([]);
+          clearHeadSelection();
           setIsReceiptModalOpen(true);
         }
       } else {
@@ -2996,6 +3114,7 @@ export default function FinanceDashboard() {
                             >
                               {/* Column 1: Student Details */}
                               <div 
+                                data-student={s._id || s.id}
                                 onClick={() => handleNavigateToStudentProfile(s)}
                                 className="col-span-12 sm:col-span-4 lg:col-span-3 flex items-center gap-3 cursor-pointer group"
                               >
@@ -3081,6 +3200,7 @@ export default function FinanceDashboard() {
                                 </button>
 
                                 <button
+                                  data-student={s._id || s.id}
                                   onClick={() => handleNavigateToStudentProfile(s)}
                                   className="inline-flex items-center gap-1 px-3 py-2 bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 font-bold rounded-xl text-xs transition-colors cursor-pointer shadow-2xs"
                                 >
@@ -4566,20 +4686,8 @@ export default function FinanceDashboard() {
                   });
                 }
 
-                // Add newly selected addon fees (or edited price deltas for existing components) to year gross
-                let addonGrossAdd = 0;
-                const yrComps = selectedYrObj?.components || [];
-                selectedAddonFees.forEach(a => {
-                  const aNorm = a.name.toLowerCase().replace(/[^a-z0-9]/g, '');
-                  const matched = yrComps.find((c: any) => (c.category || '').toLowerCase().replace(/[^a-z0-9]/g, '') === aNorm);
-                  const aAmt = Number(a.amount) || 0;
-                  if (matched) {
-                    const effectiveAmt = Math.max(Number(matched.paid) || 0, aAmt);
-                    addonGrossAdd += (effectiveAmt - (Number(matched.amount) || 0));
-                  } else {
-                    addonGrossAdd += aAmt;
-                  }
-                });
+                // Charges added by the selected add-ons and new heads
+                const addonGrossAdd = feePreview.rows.reduce((sum, r) => sum + r.amount, 0) - currentYrGross;
 
                 currentYrGross += addonGrossAdd;
                 const currentYrDisc = Number(selectedYrObj?.discount) || 0;
@@ -4921,6 +5029,7 @@ export default function FinanceDashboard() {
                               value={feeForm.year}
                               onChange={e => {
                                 const yr = Number(e.target.value);
+                                clearHeadSelection();
                                 setFeeForm(prev => ({
                                   ...prev,
                                   year: yr,
@@ -5062,18 +5171,7 @@ export default function FinanceDashboard() {
                                               <button
                                                 key={`cat_opt_${cc.code}`}
                                                 type="button"
-                                                onClick={() => {
-                                                  let autoAmt = feeForm.amount;
-                                                  if (cc.due > 0) autoAmt = String(cc.due);
-                                                  else if (cc.rate > 0) autoAmt = String(cc.rate);
-                                                  setFeeForm(prev => ({
-                                                    ...prev,
-                                                    category: cc.code,
-                                                    categoryName: cc.name,
-                                                    amount: autoAmt
-                                                  }));
-                                                  setIsFeeCatDropdownOpen(false);
-                                                }}
+                                                onClick={() => handlePickCategory({ code: cc.code, name: cc.name, defaultAmount: cc.rate })}
                                                 className={`w-full px-2.5 py-2 rounded-xl text-left text-xs font-bold flex justify-between items-center transition-colors ${
                                                   isSelected ? "bg-indigo-600 text-white" : "hover:bg-indigo-50/70 text-slate-800"
                                                 }`}
@@ -5110,18 +5208,7 @@ export default function FinanceDashboard() {
                                               <button
                                                 key={`cat_opt_${cat.code}`}
                                                 type="button"
-                                                onClick={() => {
-                                                  let autoAmt = feeForm.amount;
-                                                  if (cat.due && cat.due > 0) autoAmt = String(cat.due);
-                                                  else if (cat.defaultAmount && cat.defaultAmount > 0) autoAmt = String(cat.defaultAmount);
-                                                  setFeeForm(prev => ({
-                                                    ...prev,
-                                                    category: cat.code,
-                                                    categoryName: cat.name,
-                                                    amount: autoAmt
-                                                  }));
-                                                  setIsFeeCatDropdownOpen(false);
-                                                }}
+                                                onClick={() => handlePickCategory(cat)}
                                                 className={`w-full px-2.5 py-1.5 rounded-xl text-left text-xs font-bold flex justify-between items-center transition-colors ${
                                                   isSelected ? "bg-emerald-600 text-white" : "hover:bg-slate-100 text-slate-800"
                                                 }`}
@@ -5155,18 +5242,7 @@ export default function FinanceDashboard() {
                                               <button
                                                 key={`cat_opt_${cat.code}`}
                                                 type="button"
-                                                onClick={() => {
-                                                  let autoAmt = feeForm.amount;
-                                                  if (cat.due && cat.due > 0) autoAmt = String(cat.due);
-                                                  else if (cat.defaultAmount && cat.defaultAmount > 0) autoAmt = String(cat.defaultAmount);
-                                                  setFeeForm(prev => ({
-                                                    ...prev,
-                                                    category: cat.code,
-                                                    categoryName: cat.name,
-                                                    amount: autoAmt
-                                                  }));
-                                                  setIsFeeCatDropdownOpen(false);
-                                                }}
+                                                onClick={() => handlePickCategory(cat)}
                                                 className={`w-full px-2.5 py-1.5 rounded-xl text-left text-xs font-bold flex justify-between items-center transition-colors ${
                                                   isSelected ? "bg-emerald-600 text-white" : "hover:bg-slate-100 text-slate-800"
                                                 }`}
@@ -5207,91 +5283,129 @@ export default function FinanceDashboard() {
                             </div>
                           </div>
 
+                          {/* Pay several heads on one receipt */}
+                          <div className="px-5 py-2.5 border-b border-slate-200 flex flex-wrap items-center gap-2">
+                            <span className="text-xs font-semibold text-slate-500 mr-auto">
+                              Tick the heads to pay together on one receipt.
+                            </span>
+                            {(() => {
+                              const pair = ["admission", "tuition"].map(k => feePreview.rows.find(r => r.key === k && r.due > 0));
+                              return pair[0] && pair[1] ? (
+                                <button type="button" onClick={() => payHeads(pair)} className="text-xs font-bold px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer">
+                                  Pay Admission + Tuition
+                                </button>
+                              ) : null;
+                            })()}
+                            {feePreview.rows.filter(r => r.due > 0).length > 1 && (
+                              <button type="button" onClick={() => payHeads(feePreview.rows.filter(r => r.due > 0))} className="text-xs font-bold px-3 py-1.5 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 cursor-pointer">
+                                Select all dues
+                              </button>
+                            )}
+                            {payingByHead && (
+                              <button type="button" onClick={clearHeadSelection} className="text-xs font-bold px-3 py-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer">
+                                Clear
+                              </button>
+                            )}
+                            <select
+                              aria-label="Add a fee head"
+                              value=""
+                              onChange={e => {
+                                const cat = allAvailableCategories.find(c => c.code === e.target.value);
+                                if (cat) handlePickCategory(cat);
+                              }}
+                              className="text-xs font-bold px-2 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-700 cursor-pointer"
+                            >
+                              <option value="">+ Add fee head</option>
+                              {allAvailableCategories
+                                .filter((c, i, all) =>
+                                  !feePreview.rows.some(r => r.key === feeHeadKey(c.name)) &&
+                                  all.findIndex(x => feeHeadKey(x.name) === feeHeadKey(c.name)) === i
+                                )
+                                .map(c => (
+                                  <option key={c.code} value={c.code}>
+                                    {c.name}{c.defaultAmount ? ` (₹${c.defaultAmount.toLocaleString('en-IN')})` : ''}
+                                  </option>
+                                ))}
+                            </select>
+                          </div>
+
                           <div className="overflow-x-auto">
                             <table className="w-full text-left text-xs">
                               <thead className="bg-slate-100/80 text-slate-600 font-black text-[11px] uppercase tracking-wider border-b border-slate-200">
                                 <tr>
+                                  <th className="py-3 pl-4 w-8"><span className="sr-only">Pay this head</span></th>
                                   <th className="py-3 px-4">Fee Component</th>
                                   <th className="py-3 px-3 text-right">Standard / Fixed</th>
                                   <th className="py-3 px-3 text-right">Paid So Far</th>
                                   <th className="py-3 px-3 text-right">Current Balance Due</th>
+                                  <th className="py-3 px-3 text-right">Pay Now</th>
                                   <th className="py-3 px-4 text-right">Pending After Pay</th>
                                 </tr>
                               </thead>
                               <tbody className="divide-y divide-slate-100 font-medium">
-                                {(() => {
-                                  // Combine existing components with any selected other add-on fee items for real-time calculation
-                                  const baseComps: any[] = (selectedYrObj?.components || []).map((c: any) => ({ ...c }));
-
-                                  selectedAddonFees.forEach(addon => {
-                                    const aNorm = addon.name.toLowerCase().replace(/[^a-z0-9]/g, '');
-                                    const matched = baseComps.find((c: any) => (c.category || '').toLowerCase().replace(/[^a-z0-9]/g, '') === aNorm);
-                                    if (matched) {
-                                      matched.amount = Math.max(Number(matched.paid) || 0, Number(addon.amount) || 0);
-                                      matched.isAddon = true;
-                                    } else {
-                                      baseComps.push({
-                                        category: addon.name,
-                                        amount: Number(addon.amount) || 0,
-                                        paid: 0,
-                                        isAddon: true
-                                      });
-                                    }
-                                  });
-
-                                  if (baseComps.length === 0) {
-                                    return (
-                                      <tr>
-                                        <td colSpan={5} className="py-6 text-center text-slate-400 text-xs italic">
-                                          No components configured for Year {feeForm.year}
-                                        </td>
-                                      </tr>
-                                    );
-                                  }
-
-                                  // Auto-calculate sequential deduction across components for the year
-                                  let enteredAmount = Math.max(0, Number(feeForm.amount) || 0);
-
-                                  return baseComps.map((comp: any, idx: number) => {
-                                    const cAmt = Number(comp.amount) || 0;
-                                    const cPd = Number(comp.paid) || 0;
-                                    const cDue = Math.max(0, cAmt - cPd);
-
-                                    // Deduct sequentially from each component that has due
-                                    const deductForThisComp = Math.min(enteredAmount, cDue);
-                                    enteredAmount = Math.max(0, enteredAmount - deductForThisComp);
-                                    const pendingAfter = Math.max(0, cDue - deductForThisComp);
-
-                                    return (
-                                      <tr key={idx} className={`transition-colors ${comp.isAddon ? 'bg-amber-50/40 hover:bg-amber-50/70' : 'hover:bg-slate-50/80'}`}>
-                                        <td className="py-3 px-4">
-                                          <div className="flex items-center gap-2">
-                                            <span className="text-slate-900 font-bold text-sm">{comp.category}</span>
-                                            {comp.isAddon && (
-                                              <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-200">
-                                                Add-on
-                                              </span>
-                                            )}
-                                          </div>
-                                        </td>
-                                        <td className="py-3 px-3 text-right font-mono font-bold text-slate-700 text-sm">
-                                          ₹{cAmt.toLocaleString('en-IN')}
-                                        </td>
-                                        <td className="py-3 px-3 text-right font-mono font-bold text-emerald-700 text-sm">
-                                          ₹{cPd.toLocaleString('en-IN')}
-                                        </td>
-                                        <td className="py-3 px-3 text-right font-mono font-black text-sm text-slate-900">
-                                          ₹{cDue.toLocaleString('en-IN')}
-                                        </td>
-                                        <td className="py-3 px-4 text-right font-mono">
-                                          <span className={`font-black text-sm ${pendingAfter > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
-                                            ₹{pendingAfter.toLocaleString('en-IN')}
-                                          </span>
-                                        </td>
-                                      </tr>
-                                    );
-                                  });
-                                })()}
+                                {feePreview.rows.length === 0 ? (
+                                  <tr>
+                                    <td colSpan={7} className="py-6 text-center text-slate-400 text-xs italic">
+                                      No components configured for Year {feeForm.year}
+                                    </td>
+                                  </tr>
+                                ) : feePreview.rows.map(row => {
+                                  const pendingAfter = Math.max(0, row.due - row.paidNow);
+                                  return (
+                                    <tr key={row.key} className={`transition-colors ${row.ticked ? 'bg-emerald-50/60' : row.isAddon ? 'bg-amber-50/40 hover:bg-amber-50/70' : 'hover:bg-slate-50/80'}`}>
+                                      <td className="py-3 pl-4">
+                                        <input
+                                          type="checkbox"
+                                          aria-label={`Pay ${row.name}`}
+                                          checked={row.ticked}
+                                          disabled={!row.ticked && row.due <= 0 && !row.isNew}
+                                          onChange={() => toggleHead(row)}
+                                          className="w-4 h-4 accent-emerald-600 cursor-pointer disabled:cursor-not-allowed"
+                                        />
+                                      </td>
+                                      <td className="py-3 px-4">
+                                        <div className="flex items-center gap-2">
+                                          <span className="text-slate-900 font-bold text-sm">{row.name}</span>
+                                          {(row.isAddon || row.isNew) && (
+                                            <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-200">
+                                              {row.isAddon ? "Add-on" : "New head"}
+                                            </span>
+                                          )}
+                                        </div>
+                                      </td>
+                                      <td className="py-3 px-3 text-right font-mono font-bold text-slate-700 text-sm">
+                                        ₹{row.amount.toLocaleString('en-IN')}
+                                      </td>
+                                      <td className="py-3 px-3 text-right font-mono font-bold text-emerald-700 text-sm">
+                                        ₹{row.paid.toLocaleString('en-IN')}
+                                      </td>
+                                      <td className="py-3 px-3 text-right font-mono font-black text-sm text-slate-900">
+                                        ₹{row.due.toLocaleString('en-IN')}
+                                      </td>
+                                      <td className="py-3 px-3 text-right font-mono font-bold text-sm text-emerald-700">
+                                        {row.ticked ? (
+                                          <input
+                                            type="number"
+                                            min="0"
+                                            step="any"
+                                            aria-label={`Amount for ${row.name}`}
+                                            value={headPays[row.key]}
+                                            onChange={e => setHeadPays(prev => ({ ...prev, [row.key]: e.target.value }))}
+                                            onWheel={e => (e.target as HTMLElement).blur()}
+                                            className="w-24 px-2 py-1 bg-white border border-emerald-300 rounded-lg text-right outline-none focus:ring-2 focus:ring-emerald-500/20"
+                                          />
+                                        ) : (
+                                          `₹${row.paidNow.toLocaleString('en-IN')}`
+                                        )}
+                                      </td>
+                                      <td className="py-3 px-4 text-right font-mono">
+                                        <span className={`font-black text-sm ${pendingAfter > 0 ? 'text-rose-600' : 'text-emerald-600'}`}>
+                                          ₹{pendingAfter.toLocaleString('en-IN')}
+                                        </span>
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
                               </tbody>
                             </table>
                           </div>
@@ -5376,7 +5490,7 @@ export default function FinanceDashboard() {
 
                         {/* Year Due Summary & Real-Time Amount Deduction Calculation */}
                         {(() => {
-                          const payingAmountNum = Math.max(0, Number(feeForm.amount) || 0);
+                          const payingAmountNum = payingByHead ? feePreview.total : Math.max(0, Number(feeForm.amount) || 0);
                           const remainingYearDue = Math.max(0, currentYrDue - payingAmountNum);
                           const effectiveDueTotal = dueTotal + addonGrossAdd;
                           const remainingTotalDue = Math.max(0, effectiveDueTotal - payingAmountNum);
@@ -5408,7 +5522,7 @@ export default function FinanceDashboard() {
                                 </div>
 
                                 <div className="flex items-center gap-2 flex-wrap">
-                                  {currentYrDue > 0 && (
+                                  {!payingByHead && currentYrDue > 0 && (
                                     <button
                                       type="button"
                                       onClick={() => setFeeForm(prev => ({ ...prev, amount: String(currentYrDue) }))}
@@ -5417,7 +5531,7 @@ export default function FinanceDashboard() {
                                       Fill Year {feeForm.year} Due (₹{currentYrDue.toLocaleString('en-IN')})
                                     </button>
                                   )}
-                                  {effectiveDueTotal > 0 && effectiveDueTotal !== currentYrDue && (
+                                  {!payingByHead && effectiveDueTotal > 0 && effectiveDueTotal !== currentYrDue && (
                                     <button
                                       type="button"
                                       onClick={() => setFeeForm(prev => ({ ...prev, amount: String(effectiveDueTotal) }))}
@@ -5446,12 +5560,22 @@ export default function FinanceDashboard() {
                                     required
                                     min="1"
                                     placeholder="Enter amount to pay (e.g. 25000)"
-                                    value={feeForm.amount}
+                                    value={payingByHead ? (feePreview.total || "") : feeForm.amount}
+                                    readOnly={payingByHead}
                                     onChange={e => setFeeForm(prev => ({ ...prev, amount: e.target.value }))}
                                     onWheel={(e) => (e.target as HTMLElement).blur()}
                                     className="w-full pl-11 pr-4 py-3 bg-white border-2 border-indigo-300 focus:border-indigo-600 focus:ring-4 focus:ring-indigo-500/10 rounded-xl font-mono font-black text-slate-900 text-2xl outline-none shadow-xs transition-all [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                                   />
                                 </div>
+
+                                {payingByHead && (
+                                  <p className="text-xs font-semibold text-slate-500">
+                                    Total of the ticked heads. Change the amounts in the table above.
+                                  </p>
+                                )}
+                                {feePreview.error && (
+                                  <p role="alert" className="text-xs font-bold text-rose-600">{feePreview.error}</p>
+                                )}
 
                                 {/* Live Deduction Indicator */}
                                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
@@ -6042,7 +6166,13 @@ export default function FinanceDashboard() {
                   )}
                   <button
                     type="button"
-                    onClick={() => setIsOtherFeesModalOpen(false)}
+                    onClick={() => {
+                      if (payingByHead) {
+                        const addons = feePreview.rows.filter(r => r.isAddon && !r.ticked && r.due > 0);
+                        setHeadPays(prev => ({ ...prev, ...Object.fromEntries(addons.map(r => [r.key, String(r.due)])) }));
+                      }
+                      setIsOtherFeesModalOpen(false);
+                    }}
                     className="px-5 py-2 rounded-xl text-xs font-black bg-amber-500 hover:bg-amber-600 text-white shadow-xs transition-colors cursor-pointer"
                   >
                     Apply Selected ({selectedAddonFees.length})

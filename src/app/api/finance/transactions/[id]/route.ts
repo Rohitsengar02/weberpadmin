@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { query as pgQuery } from "@/lib/postgres";
 import { delCache, delCachePattern } from "@/lib/redis";
+import { feeHeadKey, feeTotals, hasHeadPayments, reverseFeePayment } from "@/lib/feeAllocation";
 
 export async function DELETE(
   request: Request,
@@ -35,8 +36,12 @@ export async function DELETE(
           const yearItem = feesObj.years.find((y: any) => y.year === yrNum);
           const catCode = transaction.category || "tuition";
 
-          if (yearItem) {
-            if (["tuition", "exam", "transport", "other"].includes(catCode)) {
+          const breakup = typeof transaction.breakup === "string" ? JSON.parse(transaction.breakup) : transaction.breakup;
+
+          if (yearItem || hasHeadPayments(breakup)) {
+            if (hasHeadPayments(breakup)) {
+              reverseFeePayment(feesObj, breakup);
+            } else if (["tuition", "exam", "transport", "other"].includes(catCode) && !yearItem.components?.length) {
               if (yearItem[catCode] && yearItem[catCode].paid !== undefined) {
                 yearItem[catCode].paid = Math.max(0, (Number(yearItem[catCode].paid) || 0) - amount);
               }
@@ -44,7 +49,9 @@ export async function DELETE(
               // Custom category
               let foundComp = false;
               if (Array.isArray(yearItem.components)) {
-                const comp = yearItem.components.find((c: any) => c.category === transaction.category_name || c.category === catCode);
+                const comp = yearItem.components.find((c: any) =>
+                  [transaction.category_name, catCode].some(n => feeHeadKey(n) === feeHeadKey(c.category || c.title))
+                );
                 if (comp) {
                   comp.paid = Math.max(0, (Number(comp.paid) || 0) - amount);
                   foundComp = true;
@@ -57,17 +64,7 @@ export async function DELETE(
             }
 
             // Recalculate totals
-            let newTotalFee = 0;
-            let newPaidFee = 0;
-            feesObj.years.forEach((y: any) => {
-              const yGross = (Number(y.tuition?.total) || 0) + (Number(y.exam?.total) || 0) + (Number(y.transport?.total) || 0) + (Number(y.other?.total) || 0);
-              const yPaid = (Number(y.tuition?.paid) || 0) + (Number(y.exam?.paid) || 0) + (Number(y.transport?.paid) || 0) + (Number(y.other?.paid) || 0);
-              const yDisc = Number(y.discount) || 0;
-              newTotalFee += Math.max(0, yGross - yDisc);
-              newPaidFee += yPaid;
-            });
-            const newBalance = Math.max(0, newTotalFee - newPaidFee);
-            const newStatus = newPaidFee >= newTotalFee && newTotalFee > 0 ? 'paid' : (newPaidFee > 0 ? 'partial' : 'unpaid');
+            const { total: newTotalFee, paid: newPaidFee, balance: newBalance, status: newStatus } = feeTotals(feesObj.years);
 
             await pgQuery(`
               UPDATE students

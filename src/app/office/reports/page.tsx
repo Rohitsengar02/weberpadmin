@@ -13,15 +13,17 @@ import {
   CreditCard,
   FileText
 } from "lucide-react";
+import { useLiveFetch } from "@/lib/liveData";
 
 export default function ReportsLogsDashboard() {
+  const [liveFetch, live] = useLiveFetch();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     async function fetchReports() {
       try {
-        const res = await fetch("/api/reports");
+        const res = await liveFetch("/api/reports");
         if (res.ok) {
           setData(await res.json());
         }
@@ -32,7 +34,7 @@ export default function ReportsLogsDashboard() {
       }
     }
     fetchReports();
-  }, []);
+  }, [live]);
 
   if (loading) {
     return <div className="flex justify-center items-center h-full min-h-[400px]">

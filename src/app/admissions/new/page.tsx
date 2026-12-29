@@ -30,6 +30,7 @@ import {
   MapPin,
   Map
 } from "lucide-react";
+import { referenceFetch } from "@/lib/liveData";
 
 const steps = [
   { id: 1, title: "Personal Details", desc: "Enter the applicant's personal information", icon: User },
@@ -56,8 +57,8 @@ export default function StandaloneNewApplication() {
 
   useEffect(() => {
     Promise.all([
-      fetch("/api/branches").then(res => res.json()),
-      fetch("/api/courses").then(res => res.json())
+      referenceFetch("/api/branches").then(res => res.json()),
+      referenceFetch("/api/courses").then(res => res.json())
     ]).then(([branchesData, coursesData]) => {
       setBranches(Array.isArray(branchesData) ? branchesData : []);
       setCourses(Array.isArray(coursesData) ? coursesData : []);

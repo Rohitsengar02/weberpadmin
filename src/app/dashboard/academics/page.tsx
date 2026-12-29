@@ -26,6 +26,7 @@ import {
   Award,
   Calendar
 } from "lucide-react";
+import { useLiveFetch } from "@/lib/liveData";
 
 const getIcon = (iconName: string) => {
   switch (iconName?.toLowerCase()) {
@@ -93,6 +94,7 @@ function AcademicHubSkeleton() {
 }
 
 export default function AcademicManagement() {
+  const [liveFetch, live] = useLiveFetch();
   const router = useRouter();
   const [branches, setBranches] = useState<any[]>([]);
   const [courses, setCourses] = useState<any[]>([]);
@@ -128,14 +130,12 @@ export default function AcademicManagement() {
     }
 
     try {
-      const bUrl = forceRefresh ? "/api/branches?bust=true" : "/api/branches";
-      const cUrl = forceRefresh ? "/api/courses?bust=true" : "/api/courses";
 
       const [bRes, cRes, sRes, fRes] = await Promise.all([
-        fetch(bUrl),
-        fetch(cUrl),
-        fetch("/api/students?view=enrollment"),
-        fetch("/api/faculty")
+        liveFetch("/api/branches", forceRefresh),
+        liveFetch("/api/courses", forceRefresh),
+        liveFetch("/api/students?view=enrollment"),
+        liveFetch("/api/faculty")
       ]);
 
       const bData = await bRes.json();
@@ -195,7 +195,7 @@ export default function AcademicManagement() {
 
     // 2. Background revalidation from Neon PostgreSQL
     fetchData();
-  }, []);
+  }, [live]);
 
   // Filtered branches
   const filteredBranches = useMemo(() => {

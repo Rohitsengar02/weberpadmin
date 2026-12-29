@@ -30,6 +30,7 @@ import {
   RefreshCw,
   BookOpen
 } from "lucide-react";
+import { useLiveFetch } from "@/lib/liveData";
 
 const getIcon = (iconName: string) => {
   switch (iconName?.toLowerCase()) {
@@ -91,6 +92,7 @@ function BranchDetailSkeleton() {
 }
 
 export default function BranchDetail() {
+  const [liveFetch, live] = useLiveFetch();
   const router = useRouter();
   const params = useParams();
   const branchId = params.id as string;
@@ -119,13 +121,11 @@ export default function BranchDetail() {
   const fetchData = async (forceRefresh = false) => {
     if (!branch && !forceRefresh) setIsLoading(true);
     try {
-      const bUrl = forceRefresh ? `/api/branches/${branchId}?bust=true` : `/api/branches/${branchId}`;
-      const cUrl = forceRefresh ? `/api/courses?branchId=${branchId}&bust=true` : `/api/courses?branchId=${branchId}`;
 
       const [bRes, cRes, sRes] = await Promise.all([
-        fetch(bUrl),
-        fetch(cUrl),
-        fetch(`/api/students?selectedBranch=${branchId}&countOnly=true`)
+        liveFetch(`/api/branches/${branchId}`, forceRefresh),
+        liveFetch(`/api/courses?branchId=${branchId}`, forceRefresh),
+        liveFetch(`/api/students?selectedBranch=${branchId}&countOnly=true`)
       ]);
       const bData = await bRes.json();
       const cData = await cRes.json();
@@ -167,7 +167,7 @@ export default function BranchDetail() {
             if (parsed.enrolledStudents !== undefined) setEnrolledStudents(parsed.enrolledStudents);
             setIsLoading(false);
             setCacheSource("⚡ Local Cache (0ms)");
-            fetchData(true);
+            fetchData(false);
             return;
           }
         }
@@ -181,7 +181,7 @@ export default function BranchDetail() {
             if (found) {
               setBranch(found);
               setIsLoading(false);
-              fetchData(true);
+              fetchData(false);
               return;
             }
           }
@@ -193,7 +193,7 @@ export default function BranchDetail() {
 
     // 2. Fetch fresh from Neon PostgreSQL
     fetchData(false);
-  }, [branchId]);
+  }, [branchId, live]);
 
   const deleteCourse = async (courseId: string) => {
     if (!confirm("Are you sure you want to delete this course from PostgreSQL?")) return;

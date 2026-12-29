@@ -13,15 +13,17 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { motion } from "framer-motion";
+import { useLiveFetch } from "@/lib/liveData";
 
 export default function StaffDashboard() {
+  const [liveFetch, live] = useLiveFetch();
   const [data, setData] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
     async function fetchDashboard() {
       try {
-        const res = await fetch("/api/staff/dashboard", { cache: 'no-store' });
+        const res = await liveFetch("/api/staff/dashboard");
         if (res.ok) {
           setData(await res.json());
         }
@@ -32,7 +34,7 @@ export default function StaffDashboard() {
       }
     }
     fetchDashboard();
-  }, []);
+  }, [live]);
 
   if (isLoading) {
     return (

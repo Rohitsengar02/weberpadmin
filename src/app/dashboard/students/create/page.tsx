@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { ChevronLeft, Save, User, Mail, Phone, MapPin, Building2, Briefcase, Loader2, CheckCircle2, Image as ImageIcon, ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { referenceFetch } from "@/lib/liveData";
 
 export default function CreateStudentPage() {
   const router = useRouter();
@@ -59,8 +60,8 @@ export default function CreateStudentPage() {
     }
 
     Promise.all([
-      fetch("/api/branches").then(res => res.json()),
-      fetch("/api/courses").then(res => res.json())
+      referenceFetch("/api/branches").then(res => res.json()),
+      referenceFetch("/api/courses").then(res => res.json())
     ]).then(([branchesData, coursesData]) => {
       setBranches(Array.isArray(branchesData) ? branchesData : []);
       setCourses(Array.isArray(coursesData) ? coursesData : []);

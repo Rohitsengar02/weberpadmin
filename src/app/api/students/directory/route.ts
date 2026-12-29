@@ -15,6 +15,7 @@ export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
   const refresh = params.get("refresh") === "true";
   params.delete("refresh");
+  params.delete("bust");
   try {
     // Only the unfiltered first page has a shared cache entry. Never retain
     // search terms, per-user filters or an unbounded set of page keys.

@@ -24,6 +24,7 @@ import {
   Search,
   FileSpreadsheet
 } from "lucide-react";
+import { referenceFetch } from "@/lib/liveData";
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const DEFAULT_SLOTS = [
@@ -136,9 +137,9 @@ export default function TimetableManagement() {
   const fetchInitialData = async () => {
     try {
       const [bRes, cRes, fRes] = await Promise.all([
-        fetch("/api/branches"),
-        fetch("/api/courses"),
-        fetch("/api/faculty")
+        referenceFetch("/api/branches"),
+        referenceFetch("/api/courses"),
+        referenceFetch("/api/faculty")
       ]);
       const bData = await bRes.json();
       const cData = await cRes.json();

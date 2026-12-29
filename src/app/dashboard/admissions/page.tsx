@@ -12,8 +12,10 @@ import {
   PieChart, Pie, Cell, LineChart, Line, XAxis, YAxis, 
   CartesianGrid, Tooltip, ResponsiveContainer 
 } from 'recharts';
+import { useLiveFetch } from "@/lib/liveData";
 
 export default function AdmissionsDashboard() {
+  const [liveFetch, live] = useLiveFetch();
   const router = useRouter();
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -57,14 +59,14 @@ export default function AdmissionsDashboard() {
     } catch (_) {}
 
     fetchData(false);
-  }, []);
+  }, [live]);
 
   const fetchData = async (showRefresh = true) => {
     if (showRefresh) setIsRefreshing(true);
     try {
       const [appsRes, coursesRes] = await Promise.all([
-        fetch("/api/applications"),
-        fetch("/api/courses")
+        liveFetch("/api/applications", showRefresh),
+        liveFetch("/api/courses", showRefresh)
       ]);
       const appsData = await appsRes.json();
       const coursesData = await coursesRes.json();

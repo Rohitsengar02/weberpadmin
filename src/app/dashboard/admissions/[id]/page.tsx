@@ -23,6 +23,7 @@ import {
   Settings2,
   Layers
 } from "lucide-react";
+import { referenceFetch } from "@/lib/liveData";
 
 export default function ApplicationDetailScreen() {
   const router = useRouter();
@@ -68,8 +69,8 @@ export default function ApplicationDetailScreen() {
     try {
       const [appRes, coursesRes, branchesRes] = await Promise.all([
         fetch(`/api/applications/${id}`),
-        fetch('/api/courses'),
-        fetch('/api/branches')
+        referenceFetch('/api/courses'),
+        referenceFetch('/api/branches')
       ]);
       
       if (!appRes.ok) throw new Error("Application not found");

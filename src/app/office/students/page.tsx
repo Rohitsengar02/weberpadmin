@@ -4,8 +4,10 @@ import { useState, useEffect, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { GraduationCap, Search, Plus, UserCircle, Trash2, Shield, Loader2, CheckCircle2, Eye, UploadCloud, X, Edit } from "lucide-react";
 import Link from "next/link";
+import { useLiveFetch } from "@/lib/liveData";
 
 export default function StudentManagementDashboard() {
+  const [liveFetch, live] = useLiveFetch();
   const [students, setStudents] = useState<any[]>([]);
   const [courses, setCourses] = useState<any[]>([]);
   const [branches, setBranches] = useState<any[]>([]);
@@ -34,9 +36,9 @@ export default function StudentManagementDashboard() {
     setIsLoading(true);
     try {
       const [studentsRes, branchesRes, coursesRes] = await Promise.all([
-        fetch("/api/students"),
-        fetch("/api/branches"),
-        fetch("/api/courses")
+        liveFetch("/api/students"),
+        liveFetch("/api/branches"),
+        liveFetch("/api/courses")
       ]);
       const [studentsData, branchesData, coursesData] = await Promise.all([
         studentsRes.json(),
@@ -55,7 +57,7 @@ export default function StudentManagementDashboard() {
 
   useEffect(() => {
     fetchData();
-  }, []);
+  }, [live]);
 
   const handleDelete = async (id: string, name: string) => {
     if (!confirm(`Are you sure you want to delete student: ${name}?`)) return;

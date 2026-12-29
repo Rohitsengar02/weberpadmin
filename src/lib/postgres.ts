@@ -1,7 +1,9 @@
 import { Pool, QueryResult, QueryResultRow } from 'pg';
-import { neon, Pool as NeonPool } from '@neondatabase/serverless';
+import { neon, neonConfig, Pool as NeonPool } from '@neondatabase/serverless';
 
 const useNeonProxy = process.env.POSTGRES_TRANSPORT === 'neon-websocket';
+// For previews on networks that only allow HTTPS. PostgreSQL rejects every write made through it.
+const useReadOnlyHttp = process.env.POSTGRES_TRANSPORT === 'neon-http-readonly';
 
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) throw new Error('DATABASE_URL is required');
@@ -36,6 +38,11 @@ if (!existingPool) pool.on('error', (error) => console.warn('PostgreSQL idle con
 const http = !process.env.POSTGRES_TRANSPORT && process.env.POSTGRES_READ_ONLY !== '1'
   && URL.canParse(connectionString) && new URL(connectionString).hostname.endsWith('.neon.tech')
   ? neon(connectionString, { fullResults: true }) : null;
+
+if (useReadOnlyHttp) neonConfig.fetchEndpoint = (host) => `https://${host}/sql`;
+const readOnlyHttp = useReadOnlyHttp
+  ? neon(connectionString, { fullResults: true, fetchOptions: { cache: 'no-store' } })
+  : null;
 
 // Batch independent SELECTs into a single HTTP round trip for Neon. Other
 // PostgreSQL deployments use their existing pool, as do explicit transport modes.
@@ -74,7 +81,9 @@ export async function query<T extends QueryResultRow = any>(
 ): Promise<QueryResult<T>> {
   const start = Date.now();
   try {
-    const res = await pool.query<T>(text, params);
+    const res = readOnlyHttp
+      ? (await readOnlyHttp.transaction([readOnlyHttp.query(text, params)], { readOnly: true }))[0] as unknown as QueryResult<T>
+      : await pool.query<T>(text, params);
     const duration = Date.now() - start;
     if (process.env.NODE_ENV !== 'production' && duration > 500) {
       console.warn(`[Slow Query] (${duration}ms):`, text.slice(0, 100));
@@ -90,6 +99,7 @@ export async function query<T extends QueryResultRow = any>(
  * Helper to get a client from the pool for transactions
  */
 export async function getClient() {
+  if (useReadOnlyHttp) throw new Error('Transactions are unavailable on the read-only HTTP transport');
   const client = await pool.connect();
   return client;
 }

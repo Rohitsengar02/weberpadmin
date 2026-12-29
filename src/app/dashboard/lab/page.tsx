@@ -14,8 +14,10 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import dayjs from "dayjs";
+import { useLiveFetch } from "@/lib/liveData";
 
 export default function LabDashboard() {
+  const [liveFetch, live] = useLiveFetch();
   const [stats, setStats] = useState<any>(null);
   const [recentActivities, setRecentActivities] = useState<any[]>([]);
   const [labItems, setLabItems] = useState<any[]>([]);
@@ -53,15 +55,15 @@ export default function LabDashboard() {
     } catch (_) {}
 
     fetchDashboard(false);
-  }, []);
+  }, [live]);
 
   const fetchDashboard = async (showRefresh = true) => {
     if (showRefresh) setIsRefreshing(true);
     try {
       const [statsRes, activitiesRes, itemsRes] = await Promise.all([
-        fetch("/api/labs/stats"),
-        fetch("/api/lab-issues"),
-        fetch("/api/lab-inventory")
+        liveFetch("/api/labs/stats", showRefresh),
+        liveFetch("/api/lab-issues", showRefresh),
+        liveFetch("/api/lab-inventory", showRefresh)
       ]);
       
       const statsData = await statsRes.json();

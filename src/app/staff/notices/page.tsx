@@ -3,8 +3,10 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { MessageSquare, Calendar as CalendarIcon, ArrowRight, Loader2, Plus, X, Send, ChevronDown, ChevronUp } from "lucide-react";
+import { useLiveFetch } from "@/lib/liveData";
 
 export default function StaffNoticesScreen() {
+  const [liveFetch, live] = useLiveFetch();
   const [inboxNotices, setInboxNotices] = useState<any[]>([]);
   const [sentNotices, setSentNotices] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -23,20 +25,20 @@ export default function StaffNoticesScreen() {
 
   useEffect(() => {
     fetchData();
-  }, []);
+  }, [live]);
 
   async function fetchData() {
     setIsLoading(true);
     try {
       // Fetch notices
-      const res = await fetch("/api/staff/notices");
+      const res = await liveFetch("/api/staff/notices");
       if (res.ok) {
         const data = await res.json();
         setInboxNotices(data.inboxNotices || []);
         setSentNotices(data.sentNotices || []);
       }
       // Fetch assigned classes for the modal dropdown
-      const classesRes = await fetch("/api/staff/my-students");
+      const classesRes = await liveFetch("/api/staff/my-students");
       if (classesRes.ok) {
         const classesData = await classesRes.json();
         setAssignedClasses(classesData.groupedStudents || []);

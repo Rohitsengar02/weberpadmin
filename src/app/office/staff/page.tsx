@@ -5,8 +5,10 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Users, Search, Plus, UserCircle, MoreVertical, Edit2, Trash2, Shield, Loader2, CheckCircle2, Eye } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useLiveFetch } from "@/lib/liveData";
 
 export default function UserManagementDashboard() {
+  const [liveFetch, live] = useLiveFetch();
   const router = useRouter();
   const [users, setUsers] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -19,7 +21,7 @@ export default function UserManagementDashboard() {
   const fetchUsers = async () => {
     setIsLoading(true);
     try {
-      const res = await fetch("/api/users");
+      const res = await liveFetch("/api/users");
       const data = await res.json();
       const safeData = Array.isArray(data) ? data.filter((u: any) => u.role !== 'Admin' && u.role !== 'Super Admin') : [];
       setUsers(safeData);
@@ -32,7 +34,7 @@ export default function UserManagementDashboard() {
 
   useEffect(() => {
     fetchUsers();
-  }, []);
+  }, [live]);
 
   const handleDelete = async (id: string, name: string) => {
     if (!confirm(`Are you sure you want to delete the user: ${name}?`)) return;

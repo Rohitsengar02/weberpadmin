@@ -12,14 +12,16 @@ import {
   Clock,
   MoreHorizontal
 } from "lucide-react";
+import { useLiveFetch } from "@/lib/liveData";
 
 export default function InquiriesDashboard() {
+  const [liveFetch, live] = useLiveFetch();
   const [inquiries, setInquiries] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
   const fetchInquiries = async () => {
     try {
-      const res = await fetch("/api/inquiries");
+      const res = await liveFetch("/api/inquiries");
       if (res.ok) {
         setInquiries(await res.json());
       }
@@ -32,7 +34,7 @@ export default function InquiriesDashboard() {
 
   useEffect(() => {
     fetchInquiries();
-  }, []);
+  }, [live]);
 
   const handleStatusChange = async (id: string, newStatus: string) => {
     try {

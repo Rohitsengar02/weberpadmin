@@ -241,7 +241,6 @@ async function loadFinance() {
       courses,
       students,
       categories,
-      alertsData,
-      timestamp: Date.now()
+      alertsData
     };
 }

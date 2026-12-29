@@ -42,6 +42,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { directoryFees } from "@/lib/directoryFees";
+import { useLiveFetch } from "@/lib/liveData";
 
 const STUDENTS_FILTERS_KEY = "mayacollage_students_filters_state";
 
@@ -65,6 +66,7 @@ function getInitialStudentFilter(paramKey: string, storageKey: string, fallback:
 }
 
 export default function StudentManagementDashboard() {
+  const [liveFetch, live] = useLiveFetch();
   const [students, setStudents] = useState<any[]>([]);
   const [courses, setCourses] = useState<any[]>([]);
   const [branches, setBranches] = useState<any[]>([]);
@@ -167,9 +169,10 @@ export default function StudentManagementDashboard() {
   async function loadPage(offset: number, force: boolean, controller: AbortController) {
     const request = new URLSearchParams(queryKey);
     if (offset) request.set("offset", String(offset));
-    if (force) request.set("refresh", "true");
+    const url = "/api/students/directory" + (request.size ? "?" + request : "");
     try {
-      const response = await fetch("/api/students/directory?" + request, { signal: controller.signal });
+      // Later pages extend the list on screen, so they always come from the server.
+      const response = offset ? await fetch(url, { signal: controller.signal }) : await liveFetch(url, force);
       if (!response.ok) throw new Error("Directory unavailable");
       const page = await response.json();
       if (controller.signal.aborted) return;
@@ -210,7 +213,7 @@ export default function StudentManagementDashboard() {
       clearTimeout(timer);
       activeRequest.current?.abort();
     };
-  }, [ready, queryKey, refresh]);
+  }, [ready, queryKey, refresh, live]);
 
   useEffect(() => {
     if (activeRequest.current || error || isLoading || loadedQuery.current !== queryKey ||

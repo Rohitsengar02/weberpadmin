@@ -3,20 +3,22 @@
 import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import { Calendar, Loader2, Check, X, Clock } from "lucide-react";
+import { useLiveFetch } from "@/lib/liveData";
 
 export default function AdminLeavesScreen() {
+  const [liveFetch, live] = useLiveFetch();
   const [leaves, setLeaves] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
 
   useEffect(() => {
     fetchData();
-  }, []);
+  }, [live]);
 
   async function fetchData() {
     setIsLoading(true);
     try {
-      const res = await fetch("/api/admin/leaves");
+      const res = await liveFetch("/api/admin/leaves");
       if (res.ok) {
         const data = await res.json();
         setLeaves(data.leaves || []);

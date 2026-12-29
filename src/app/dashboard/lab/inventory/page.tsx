@@ -3,8 +3,10 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Plus, Edit2, Trash2, PackageSearch, Loader2, AlertCircle, Search, Zap, RefreshCw, Layers } from "lucide-react";
+import { useLiveFetch } from "@/lib/liveData";
 
 export default function InventoryManagement() {
+  const [liveFetch, live] = useLiveFetch();
   const [items, setItems] = useState<any[]>([]);
   const [labs, setLabs] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -49,7 +51,7 @@ export default function InventoryManagement() {
     } catch (_) {}
 
     fetchData(false);
-  }, [search, selectedLab]);
+  }, [search, selectedLab, live]);
 
   const fetchData = async (showRefresh = true) => {
     if (showRefresh) setIsRefreshing(true);
@@ -59,8 +61,8 @@ export default function InventoryManagement() {
       if (selectedLab) url += `lab=${encodeURIComponent(selectedLab)}&`;
 
       const [itemsRes, labsRes] = await Promise.all([
-        fetch(url),
-        fetch("/api/labs")
+        liveFetch(url, showRefresh),
+        liveFetch("/api/labs", showRefresh)
       ]);
       const itemsData = await itemsRes.json();
       const labsData = await labsRes.json();

@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import jsPDF from "jspdf";
 import * as htmlToImage from "html-to-image";
+import { referenceFetch } from "@/lib/liveData";
 
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const DEFAULT_SLOTS = [
@@ -102,9 +103,9 @@ export default function TimetableManagement() {
     setIsLoading(true);
     try {
       const [bRes, cRes, fRes] = await Promise.all([
-        fetch("/api/branches"),
-        fetch("/api/courses"),
-        fetch("/api/faculty")
+        referenceFetch("/api/branches"),
+        referenceFetch("/api/courses"),
+        referenceFetch("/api/faculty")
       ]);
       const bData = await bRes.json();
       const cData = await cRes.json();

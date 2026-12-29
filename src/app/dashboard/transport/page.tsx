@@ -27,6 +27,7 @@ import {
   User
 } from "lucide-react";
 import Link from "next/link";
+import { useLiveFetch } from "@/lib/liveData";
 
 interface RouteStop {
   stationName: string;
@@ -176,6 +177,7 @@ function TransportSkeleton() {
 }
 
 export default function TransportDashboard() {
+  const [liveFetch, live] = useLiveFetch();
   const [activeTab, setActiveTab] = useState<"fleet" | "students" | "routes">("fleet");
   const [buses, setBuses] = useState<BusFleet[]>([]);
   const [loading, setLoading] = useState(true);
@@ -277,8 +279,7 @@ export default function TransportDashboard() {
   const fetchBuses = async (bustCache = false) => {
     try {
       setLoading(true);
-      const url = bustCache ? `/api/transport/buses?bust=true&t=${Date.now()}` : `/api/transport/buses?t=${Date.now()}`;
-      const res = await fetch(url, { cache: "no-store" });
+      const res = await liveFetch("/api/transport/buses", bustCache);
       if (res.ok) {
         const data = await res.json();
         setBuses(Array.isArray(data) ? data : []);
@@ -292,6 +293,10 @@ export default function TransportDashboard() {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (live) void fetchBuses();
+  }, [live]);
 
   useEffect(() => {
     fetchBuses();

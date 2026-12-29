@@ -64,8 +64,11 @@ import {
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import IdCardModal, { IdCardFront } from "@/components/IdCardModal";
-import ReceiptModal from "@/components/ReceiptModal";
+import dynamic from "next/dynamic";
+import { studentProfileUrls, useLiveFetch } from "@/lib/liveData";
 import { useSocket } from "@/components/SocketProvider";
+
+const ReceiptModal = dynamic(() => import("@/components/ReceiptModal"), { ssr: false });
 
 // SKELETON LOADING STATE FOR STUDENT DETAIL PAGE
 function StudentDetailSkeleton() {
@@ -212,6 +215,7 @@ function StudentDetailSkeleton() {
 }
 
 export default function StudentDetailScreen() {
+  const [liveFetch, live] = useLiveFetch();
   const router = useRouter();
   const params = useParams();
   const searchParams = useSearchParams();
@@ -299,50 +303,18 @@ export default function StudentDetailScreen() {
 
   const [studentStatementData, setStudentStatementData] = useState<any>(null);
 
-  // Helper to sync student detail into persistent localStorage and sessionStorage
-  const syncStudentDetailToStorage = (updatedStudent: any, updatedTxns?: any[]) => {
-    if (typeof window === "undefined" || !updatedStudent) return;
-    try {
-      const payload = {
-        student: updatedStudent,
-        branches: branches.length > 0 ? branches : undefined,
-        courses: courses.length > 0 ? courses : undefined,
-        transactions: updatedTxns || transactions,
-        categories: feeCategories,
-        assignedBus,
-        timestamp: Date.now()
-      };
-      localStorage.setItem(`maya_student_detail_${studentId}`, JSON.stringify(payload));
-      sessionStorage.setItem(`maya_student_detail_${studentId}`, JSON.stringify(payload));
-
-      // Also update this student in the master directory cache in localStorage so directory list is in sync
-      const localListRaw = localStorage.getItem("mayacollage_students_cache");
-      if (localListRaw) {
-        try {
-          const list = JSON.parse(localListRaw);
-          if (Array.isArray(list)) {
-            const nextList = list.map((s: any) => s._id === updatedStudent._id ? { ...s, ...updatedStudent } : s);
-            localStorage.setItem("mayacollage_students_cache", JSON.stringify(nextList));
-            sessionStorage.setItem("mayacollage_students_cache", JSON.stringify(nextList));
-          }
-        } catch (_) {}
-      }
-    } catch (e) {
-      console.warn("Detail storage write error:", e);
-    }
-  };
-
   const fetchStudentData = async (silent = false) => {
     try {
       if (!silent && !studentData) setIsLoading(true);
+      const urls = studentProfileUrls(studentId);
       const [branchesData, coursesData, student, txnsData, busesData, categoriesData, statementData] = await Promise.all([
-        fetch("/api/branches").then(res => res.json()).catch(() => []),
-        fetch("/api/courses").then(res => res.json()).catch(() => []),
-        fetch(`/api/students/${studentId}?t=${Date.now()}&refresh=true`).then(res => res.json()).catch(() => null),
-        fetch(`/api/finance/transactions?studentId=${studentId}&t=${Date.now()}`).then(res => res.json()).catch(() => []),
-        fetch("/api/transport/buses").then(res => res.json()).catch(() => []),
-        fetch("/api/finance/categories").then(res => res.json()).catch(() => []),
-        fetch(`/api/finance/student-account/${studentId}?t=${Date.now()}`).then(res => res.json()).catch(() => null)
+        liveFetch(urls.branches).then(res => res.json()).catch(() => []),
+        liveFetch(urls.courses).then(res => res.json()).catch(() => []),
+        liveFetch(urls.student).then(res => res.json()).catch(() => null),
+        liveFetch(urls.transactions).then(res => res.json()).catch(() => []),
+        liveFetch(urls.buses).then(res => res.json()).catch(() => []),
+        liveFetch(urls.categories).then(res => res.json()).catch(() => []),
+        liveFetch(urls.statement).then(res => res.json()).catch(() => null)
       ]);
 
       const validBranches = Array.isArray(branchesData) ? branchesData : [];
@@ -406,8 +378,6 @@ export default function StudentDetailScreen() {
         setStudentData(cleanStudent);
         setEditStatus(cleanStudent.studentStatus || cleanStudent.status || "Active");
 
-        // Cache into client localStorage & sessionStorage for 0ms instant subsequent loads
-        syncStudentDetailToStorage(cleanStudent, validTxns);
       }
     } catch (e) {
       console.error("fetchStudentData error:", e);
@@ -417,86 +387,9 @@ export default function StudentDetailScreen() {
   };
 
   useEffect(() => {
-    // 1. FAST SWR HYDRATION: Check client-side localStorage first, then sessionStorage immediately
-    if (typeof window !== "undefined") {
-      try {
-        const cachedRaw = localStorage.getItem(`maya_student_detail_${studentId}`) || sessionStorage.getItem(`maya_student_detail_${studentId}`);
-        if (cachedRaw) {
-          const parsed = JSON.parse(cachedRaw);
-          if (parsed.student) {
-            const rawFather = (parsed.student.fatherName || parsed.student.documents?.fatherName || '').trim();
-            const rawMiddle = (parsed.student.middleName || '').trim();
-            const cleanFather = rawFather || rawMiddle;
-            const cleanMiddle = (cleanFather && rawMiddle.toLowerCase() === cleanFather.toLowerCase()) ? '' : rawMiddle;
-            const cleanLast = (parsed.student.lastName || '').toLowerCase() === 'student' ? '' : (parsed.student.lastName || '');
-
-            const sanitized = {
-              ...parsed.student,
-              fatherName: cleanFather,
-              motherName: (parsed.student.motherName || parsed.student.documents?.motherName || '').trim(),
-              middleName: cleanMiddle,
-              lastName: cleanLast
-            };
-
-            setStudentData(sanitized);
-            setEditStatus(sanitized.studentStatus || sanitized.status || "Active");
-            if (Array.isArray(parsed.branches) && parsed.branches.length > 0) setBranches(parsed.branches);
-            if (Array.isArray(parsed.courses) && parsed.courses.length > 0) setCourses(parsed.courses);
-            if (Array.isArray(parsed.transactions)) setTransactions(parsed.transactions);
-            if (Array.isArray(parsed.categories)) setFeeCategories(parsed.categories);
-            if (parsed.assignedBus) setAssignedBus(parsed.assignedBus);
-            setIsLoading(false); // Immediate 0ms paint!
-            // Revalidate in background silently
-            fetchStudentData(true);
-            return;
-          }
-        }
-
-        // 2. Also check if the student was cached in the master students directory cache in localStorage!
-        const listRaw = localStorage.getItem("mayacollage_students_cache") || sessionStorage.getItem("mayacollage_students_cache");
-        if (listRaw) {
-          const list = JSON.parse(listRaw);
-          if (Array.isArray(list)) {
-            const found = list.find((s: any) => s._id === studentId);
-            if (found) {
-              const rawFather = (found.fatherName || found.documents?.fatherName || '').trim();
-              const rawMiddle = (found.middleName || '').trim();
-              const cleanFather = rawFather || rawMiddle;
-              const cleanMiddle = (cleanFather && rawMiddle.toLowerCase() === cleanFather.toLowerCase()) ? '' : rawMiddle;
-              const cleanLast = (found.lastName || '').toLowerCase() === 'student' ? '' : (found.lastName || '');
-
-              const sanitized = {
-                ...found,
-                fatherName: cleanFather,
-                motherName: (found.motherName || found.documents?.motherName || '').trim(),
-                middleName: cleanMiddle,
-                lastName: cleanLast
-              };
-
-              setStudentData(sanitized);
-              setEditStatus(sanitized.studentStatus || sanitized.status || "Active");
-              const cachedBranches = localStorage.getItem("mayacollage_branches_cache");
-              const cachedCourses = localStorage.getItem("mayacollage_courses_cache");
-              if (cachedBranches) {
-                try { setBranches(JSON.parse(cachedBranches)); } catch (_) {}
-              }
-              if (cachedCourses) {
-                try { setCourses(JSON.parse(cachedCourses)); } catch (_) {}
-              }
-              setIsLoading(false); // Instant 0ms paint from directory cache!
-              fetchStudentData(true);
-              return;
-            }
-          }
-        }
-      } catch (e) {
-        console.warn("Session/Local cache read error:", e);
-      }
-    }
-
-    // 3. Fallback to normal fetch if not in any cache
-    fetchStudentData(false);
-  }, [studentId]);
+    // Shows the last copy at once and runs again when newer data arrives
+    fetchStudentData();
+  }, [studentId, live]);
 
   const socket = useSocket();
 
@@ -508,12 +401,6 @@ export default function StudentDetailScreen() {
         setStudentData(payload.data);
         if (payload.data.studentStatus || payload.data.status) {
            setEditStatus(payload.data.studentStatus || payload.data.status || "Active");
-        }
-        if (typeof window !== "undefined") {
-          try {
-            localStorage.removeItem(`maya_student_detail_${studentId}`);
-            sessionStorage.removeItem(`maya_student_detail_${studentId}`);
-          } catch (e) {}
         }
       }
     };
@@ -605,7 +492,6 @@ export default function StudentDetailScreen() {
       if (res.ok && !updated.error) {
         const merged = { ...studentData, ...updated, ...personalForm, documents: payload.documents };
         setStudentData(merged);
-        syncStudentDetailToStorage(merged);
         setIsEditingPersonal(false);
         showToast("Personal details updated and saved successfully!");
       } else {
@@ -651,7 +537,6 @@ export default function StudentDetailScreen() {
       const updated = await res.json();
       if (res.ok && !updated.error) {
         setStudentData(updated);
-        syncStudentDetailToStorage(updated);
         setIsEditingAcademics(false);
         showToast("Academic details updated and saved successfully!");
       } else {
@@ -677,7 +562,6 @@ export default function StudentDetailScreen() {
       if (res.ok) {
         const updated = await res.json();
         setStudentData(updated);
-        syncStudentDetailToStorage(updated);
         showToast("Student status updated successfully!");
       }
     } catch (e) {
@@ -706,7 +590,6 @@ export default function StudentDetailScreen() {
       if (res.ok) {
         const updated = await res.json();
         setStudentData(updated);
-        syncStudentDetailToStorage(updated);
         showToast("Document deleted successfully");
       }
     } catch(e) {
@@ -735,7 +618,6 @@ export default function StudentDetailScreen() {
         if (res.ok) {
           const updated = await res.json();
           setStudentData(updated);
-          syncStudentDetailToStorage(updated);
           showToast("Document uploaded successfully");
         }
       } catch (e) {
@@ -1003,7 +885,6 @@ export default function StudentDetailScreen() {
         setIsPayFeeModalOpen(false);
         if (data.student) {
           setStudentData(data.student);
-          syncStudentDetailToStorage(data.student);
         }
         fetchStudentData(true);
 
@@ -1234,7 +1115,6 @@ export default function StudentDetailScreen() {
       const updatedStudent = await res.json();
       if (res.ok && !updatedStudent.error) {
         setStudentData(updatedStudent);
-        syncStudentDetailToStorage(updatedStudent);
 
         // Optimistically update studentStatementData so hero numbers and cards update instantly
         const optDue = Math.max(0, totalAssessed - Math.max(totalPaid, Number(updatedStudent.paidFee) || 0));

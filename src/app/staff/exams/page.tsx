@@ -3,8 +3,10 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { FileText, Edit, Plus, BookOpen, Loader2, X, Calendar, Clock } from "lucide-react";
+import { useLiveFetch } from "@/lib/liveData";
 
 export default function StaffExamsScreen() {
+  const [liveFetch, live] = useLiveFetch();
   const [exams, setExams] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedExam, setSelectedExam] = useState<any | null>(null);
@@ -12,7 +14,7 @@ export default function StaffExamsScreen() {
   useEffect(() => {
     async function fetchExams() {
       try {
-        const res = await fetch("/api/staff/exams");
+        const res = await liveFetch("/api/staff/exams");
         if (res.ok) {
           const data = await res.json();
           setExams(data.exams || []);
@@ -24,7 +26,7 @@ export default function StaffExamsScreen() {
       }
     }
     fetchExams();
-  }, []);
+  }, [live]);
 
   if (isLoading) {
     return (

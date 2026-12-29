@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { ChevronLeft, Save, Loader2, CheckCircle2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useParams } from "next/navigation";
+import { referenceFetch } from "@/lib/liveData";
 
 export default function EditStudentFullPage() {
   const router = useRouter();
@@ -35,8 +36,8 @@ export default function EditStudentFullPage() {
 
   useEffect(() => {
     Promise.all([
-      fetch("/api/branches").then(res => res.json()),
-      fetch("/api/courses").then(res => res.json()),
+      referenceFetch("/api/branches").then(res => res.json()),
+      referenceFetch("/api/courses").then(res => res.json()),
       fetch(`/api/students/${studentId}`).then(res => res.json())
     ]).then(([branchesData, coursesData, student]) => {
       setBranches(Array.isArray(branchesData) ? branchesData : []);
