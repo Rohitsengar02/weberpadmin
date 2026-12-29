@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
-import { getDashboardReport } from "@/lib/dashboardRequest";
+import { useLiveFetch } from "@/lib/liveData";
 import Image from "next/image";
 import Link from "next/link";
 import { 
@@ -34,6 +34,7 @@ const InflowChart = dynamic(() => import("./Charts").then(module => module.Inflo
 const BreakdownChart = dynamic(() => import("./Charts").then(module => module.BreakdownChart), { ssr: false });
 
 export default function Dashboard() {
+  const [liveFetch, live] = useLiveFetch();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -63,7 +64,7 @@ export default function Dashboard() {
     setIsRefreshing(true);
     setFailed(false);
     try {
-      const response = await getDashboardReport(forceRefresh);
+      const response = await liveFetch("/api/reports", forceRefresh);
       if (!response.ok) throw new Error("Report unavailable");
       const report = await response.json();
       setData(report);
@@ -81,7 +82,7 @@ export default function Dashboard() {
   useEffect(() => {
     try { localStorage.removeItem("admin_dashboard_cache_v2"); } catch {}
     void fetchDashboardData();
-  }, []);
+  }, [live]);
 
   if (failed && !data) {
     return <div role="alert" className="bg-white rounded-xl p-6">

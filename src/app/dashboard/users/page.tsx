@@ -5,8 +5,10 @@ import { motion, AnimatePresence } from "framer-motion";
 import { Users, Search, Plus, UserCircle, MoreVertical, Edit2, Trash2, Shield, Loader2, CheckCircle2, Eye, Key, X, Lock } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useLiveFetch } from "@/lib/liveData";
 
 export default function UserManagementDashboard() {
+  const [liveFetch, live] = useLiveFetch();
   const router = useRouter();
   const [users, setUsers] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -24,7 +26,7 @@ export default function UserManagementDashboard() {
     const sequence = ++latestRequest.current;
     if (!background) setIsLoading(true);
     try {
-      const res = await fetch("/api/users");
+      const res = await liveFetch("/api/users", background);
       if (!res.ok) throw new Error("User directory unavailable");
       const data = await res.json();
       if (sequence === latestRequest.current && Array.isArray(data)) setUsers(data);
@@ -34,6 +36,10 @@ export default function UserManagementDashboard() {
       if (sequence === latestRequest.current) setIsLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (live) void fetchUsers();
+  }, [live]);
 
   useEffect(() => {
     void fetchUsers();

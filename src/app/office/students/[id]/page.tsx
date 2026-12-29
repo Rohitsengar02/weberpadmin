@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import IdCardModal, { IdCardFront } from "@/components/IdCardModal";
 import { useSocket } from "@/components/SocketProvider";
+import { referenceFetch } from "@/lib/liveData";
 
 export default function StudentDetailScreen() {
   const router = useRouter();
@@ -26,8 +27,8 @@ export default function StudentDetailScreen() {
 
   useEffect(() => {
     Promise.all([
-      fetch("/api/branches").then(res => res.json()),
-      fetch("/api/courses").then(res => res.json()),
+      referenceFetch("/api/branches").then(res => res.json()),
+      referenceFetch("/api/courses").then(res => res.json()),
       fetch(`/api/students/${studentId}`).then(res => res.json())
     ]).then(([branchesData, coursesData, student]) => {
       setBranches(Array.isArray(branchesData) ? branchesData : []);

@@ -4,8 +4,10 @@ import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Users, Search, Loader2, Filter, UserCircle, Eye, Shield, GraduationCap, ChevronDown, ChevronUp } from "lucide-react";
 import Link from "next/link";
+import { useLiveFetch } from "@/lib/liveData";
 
 export default function StaffStudentsScreen() {
+  const [liveFetch, live] = useLiveFetch();
   const [classGroups, setClassGroups] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
@@ -21,7 +23,7 @@ export default function StaffStudentsScreen() {
   useEffect(() => {
     async function fetchStudents() {
       try {
-        const res = await fetch("/api/staff/my-students");
+        const res = await liveFetch("/api/staff/my-students");
         if (res.ok) {
           const data = await res.json();
           setClassGroups(data.groupedStudents || []);
@@ -33,7 +35,7 @@ export default function StaffStudentsScreen() {
       }
     }
     fetchStudents();
-  }, []);
+  }, [live]);
 
   const filteredGroups = classGroups.map(group => {
     const filteredStudents = group.students.filter((s: any) => 

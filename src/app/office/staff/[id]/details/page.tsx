@@ -5,8 +5,10 @@ import { ChevronLeft, User, Printer, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import IdCardModal, { IdCardFront } from "@/components/IdCardModal";
+import { useLiveFetch } from "@/lib/liveData";
 
 export default function OfficeStaffDetailScreen() {
+  const [liveFetch, live] = useLiveFetch();
   const params = useParams();
   const userId = params.id as string;
 
@@ -17,7 +19,7 @@ export default function OfficeStaffDetailScreen() {
   useEffect(() => {
     const fetchUser = async () => {
       try {
-        const res = await fetch(`/api/users/${userId}`);
+        const res = await liveFetch(`/api/users/${userId}`);
         const data = await res.json();
         if (res.ok) {
           setUserData(data);
@@ -29,7 +31,7 @@ export default function OfficeStaffDetailScreen() {
       }
     };
     fetchUser();
-  }, [userId]);
+  }, [userId, live]);
 
   if (isLoading || !userData) {
     return (

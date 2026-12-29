@@ -31,8 +31,10 @@ import {
   Tooltip, 
   ResponsiveContainer,
 } from 'recharts';
+import { useLiveFetch } from "@/lib/liveData";
 
 export default function OfficeDashboard() {
+  const [liveFetch, live] = useLiveFetch();
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [isMounted, setIsMounted] = useState(false);
@@ -41,7 +43,7 @@ export default function OfficeDashboard() {
     setIsMounted(true);
     async function fetchDashboardData() {
       try {
-        const res = await fetch("/api/reports");
+        const res = await liveFetch("/api/reports");
         if (res.ok) {
           setData(await res.json());
         }
@@ -52,7 +54,7 @@ export default function OfficeDashboard() {
       }
     }
     fetchDashboardData();
-  }, []);
+  }, [live]);
 
   const kpis = [
     { title: "Total Students", value: data?.kpis?.totalStudents || 0, icon: Users, color: "text-blue-500", bg: "bg-blue-50", trend: "Real-time" },

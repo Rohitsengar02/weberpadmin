@@ -3,8 +3,10 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Plus, Edit2, Trash2, Settings, Users, Loader2 } from "lucide-react";
+import { useLiveFetch } from "@/lib/liveData";
 
 export default function ManageLabs() {
+  const [liveFetch, live] = useLiveFetch();
   const [labs, setLabs] = useState<any[]>([]);
   const [faculty, setFaculty] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -22,13 +24,13 @@ export default function ManageLabs() {
 
   useEffect(() => {
     fetchData();
-  }, []);
+  }, [live]);
 
   const fetchData = async () => {
     try {
       const [labsRes, facRes] = await Promise.all([
-        fetch("/api/labs"),
-        fetch("/api/users/staff") // Fetch faculty/staff for lab in-charge
+        liveFetch("/api/labs"),
+        liveFetch("/api/users/staff") // Fetch faculty/staff for lab in-charge
       ]);
       const labsData = await labsRes.json();
       const facData = await facRes.json();

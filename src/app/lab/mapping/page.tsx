@@ -3,8 +3,10 @@
 import { useState, useEffect } from "react";
 import { Loader2, Plus, Trash2, BookOpen } from "lucide-react";
 import dayjs from "dayjs";
+import { useLiveFetch } from "@/lib/liveData";
 
 export default function SubjectLabMapping() {
+  const [liveFetch, live] = useLiveFetch();
   const [mappings, setMappings] = useState<any[]>([]);
   const [labs, setLabs] = useState<any[]>([]);
   const [faculty, setFaculty] = useState<any[]>([]);
@@ -37,14 +39,14 @@ export default function SubjectLabMapping() {
 
   useEffect(() => {
     fetchData();
-  }, []);
+  }, [live]);
 
   const fetchData = async () => {
     try {
       const [mappingsRes, labsRes, facRes, courseRes, branchRes] = await Promise.all([
-        fetch("/api/subject-lab-mapping"),
-        fetch("/api/labs"),
-        fetch("/api/users/staff"), fetch("/api/courses"), fetch("/api/branches")
+        liveFetch("/api/subject-lab-mapping"),
+        liveFetch("/api/labs"),
+        liveFetch("/api/users/staff"), liveFetch("/api/courses"), liveFetch("/api/branches")
       ]);
       if (![mappingsRes,labsRes,facRes,courseRes,branchRes].every(response=>response.ok)) throw new Error("Unable to load assignments");
       setCourses(await courseRes.json()); setBranches(await branchRes.json());

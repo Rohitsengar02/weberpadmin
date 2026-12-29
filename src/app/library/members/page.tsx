@@ -5,15 +5,17 @@ import { motion, AnimatePresence } from "framer-motion";
 import { 
   Users, Search, BookOpen, AlertCircle, ChevronDown, ChevronUp, Loader2
 } from "lucide-react";
+import { useLiveFetch } from "@/lib/liveData";
 
 export default function MembersPage() {
+  const [liveFetch, live] = useLiveFetch();
   const [members, setMembers] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [expandedMemberId, setExpandedMemberId] = useState<string | null>(null);
 
   useEffect(() => {
-    fetch("/api/library/members")
+    liveFetch("/api/library/members")
       .then(res => res.json())
       .then(data => {
         setMembers(Array.isArray(data) ? data : []);
@@ -23,7 +25,7 @@ export default function MembersPage() {
         console.error(err);
         setIsLoading(false);
       });
-  }, []);
+  }, [live]);
 
   const filteredMembers = members.filter(m => 
     m.student?.firstName?.toLowerCase().includes(search.toLowerCase()) || 

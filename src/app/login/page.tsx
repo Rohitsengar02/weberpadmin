@@ -4,7 +4,7 @@ import { useState, useEffect, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowRight, AtSign, Lock, Loader2, Eye, EyeOff } from "lucide-react";
 import AccessLayout from "@/components/AccessLayout";
-import { startDashboardRequest } from "@/lib/dashboardRequest";
+import { prefetchData } from "@/lib/liveData";
 
 function LoginContent() {
   const router = useRouter();
@@ -53,7 +53,7 @@ function LoginContent() {
       const internal = callback?.startsWith("/") && !callback.startsWith("//") && !callback.includes("\\");
       const destination = callback && internal && (admin || callback === portal || callback.startsWith(portal + "/"))
         ? callback : portal;
-      if (admin && destination === "/dashboard") startDashboardRequest();
+      if (admin && destination === "/dashboard") void prefetchData("/api/reports");
       try {
         if (remember) localStorage.setItem("mayaerp_email", email.trim());
         else localStorage.removeItem("mayaerp_email");

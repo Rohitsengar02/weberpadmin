@@ -6,8 +6,10 @@ import {
   Library, Plus, Search, BookOpen, 
   Edit, Trash2, X, Loader2, RefreshCw, AlertTriangle
 } from "lucide-react";
+import { useLiveFetch } from "@/lib/liveData";
 
 export default function BookCatalog() {
+  const [liveFetch, live] = useLiveFetch();
   const [books, setBooks] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -17,12 +19,12 @@ export default function BookCatalog() {
 
   useEffect(() => {
     fetchBooks();
-  }, []);
+  }, [live]);
 
   const fetchBooks = async () => {
     setIsLoading(true);
     try {
-      const res = await fetch("/api/library/books");
+      const res = await liveFetch("/api/library/books");
       const data = await res.json();
       setBooks(Array.isArray(data) ? data : []);
     } catch (error) {

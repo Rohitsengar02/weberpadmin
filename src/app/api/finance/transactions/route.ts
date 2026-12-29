@@ -3,17 +3,21 @@ import { query as pgQuery } from "@/lib/postgres";
 import { mapPgTransaction, mapPgTransactions } from "@/lib/financeMapper";
 import { mapPgStudent } from "@/lib/studentMapper";
 import { getCache, setCache, delCache, delCachePattern, DEFAULT_CACHE_TTL } from "@/lib/redis";
+import { applyFeePayment, feeTotals, hasFeeData, yearsFromCourse, FeePaymentError } from "@/lib/feeAllocation";
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
+    // Student profiles always ask for current receipts.
+    const refresh = searchParams.get("refresh") === "true";
+    searchParams.delete("refresh");
     const queryString = searchParams.toString() || 'all';
     const cacheKey = `fee:transactions:${queryString}`;
 
     // 1. Try Redis cache (30 min TTL)
-    const cachedTxns = await getCache(cacheKey);
+    const cachedTxns = refresh ? null : await getCache(cacheKey);
     if (cachedTxns) {
       return NextResponse.json(cachedTxns, {
         headers: { "X-Cache-Source": "Upstash-Redis" }
@@ -120,7 +124,8 @@ export async function POST(request: Request) {
       collectedBy = "Admin Finance",
       receiptNumber,
       receiptId,
-      addonItems
+      addonItems,
+      allocations
     } = body;
 
     if (!studentId || !amount) {
@@ -158,207 +163,53 @@ export async function POST(request: Request) {
       feesObj.years = [];
     }
 
-    // Ensure the target year exists
-    if (!feesObj.years.find((y: any) => y.year === yrNum)) {
-      feesObj.years.push({
-        year: yrNum,
-        components: [],
-        tuition: { total: 0, paid: 0 },
-        exam:    { total: 0, paid: 0 },
-        transport: { total: 0, paid: 0 },
-        other:   { total: 0, paid: 0 }
-      });
-    }
-
-    // Sort years ascending so distribution flows Year 1 → Year 2 → Year 3 …
-    feesObj.years.sort((a: any, b: any) => a.year - b.year);
-
-    // If any addon items (Uniform, Tie, Kit, Blazer, etc.) were passed from UI, ensure they exist in target year components
-    const addonNormalizedNames = new Set<string>();
-    const addonDisplayNames: string[] = [];
-    if (Array.isArray(addonItems) && addonItems.length > 0) {
-      const targetYearObj = feesObj.years.find((y: any) => y.year === yrNum);
-      if (targetYearObj) {
-        if (!Array.isArray(targetYearObj.components) || targetYearObj.components.length === 0) {
-          targetYearObj.components = [];
-          const legacyLabels: Record<string, string> = {
-            tuition: 'Tuition Fee',
-            exam: 'Exam Fee',
-            transport: 'Transport Fee',
-            other: 'Other Fee'
-          };
-          for (const key of ['tuition', 'exam', 'transport', 'other']) {
-            const slot = targetYearObj[key];
-            if (slot && ((Number(slot.total) || 0) > 0 || (Number(slot.paid) || 0) > 0)) {
-              targetYearObj.components.push({
-                category: legacyLabels[key],
-                title: legacyLabels[key],
-                amount: Number(slot.total) || 0,
-                paid: Number(slot.paid) || 0,
-                frequency: 'Annual'
-              });
-            }
-          }
-        }
-        addonItems.forEach((ai: any) => {
-          const aiName = (ai.name || ai.title || ai.category || "Add-on").trim();
-          const aiCode = (ai.code || ai.category || aiName).toLowerCase().replace(/[^a-z0-9]/g, '');
-          const aiNameNorm = aiName.toLowerCase().replace(/[^a-z0-9]/g, '');
-          const aiAmt = Number(ai.amount) || 0;
-          if (aiAmt > 0) {
-            addonNormalizedNames.add(aiNameNorm);
-            if (aiCode) addonNormalizedNames.add(aiCode);
-            addonDisplayNames.push(aiName);
-
-            const existingComp = targetYearObj.components.find((c: any) => {
-              const cNorm = (c.category || c.title || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-              return cNorm === aiCode || cNorm === aiNameNorm;
-            });
-            if (existingComp) {
-              existingComp.amount = Math.max(Number(existingComp.paid) || 0, aiAmt);
-              existingComp.isAddon = true;
-            } else {
-              targetYearObj.components.push({
-                category: aiName,
-                title: aiName,
-                amount: aiAmt,
-                paid: 0,
-                isAddon: true,
-                frequency: "One Time"
-              });
-            }
-          }
-        });
-      }
-    }
-
-    // ─── Sequential Distribution ────────────────────────────────────────────
-    // The payment starts at the specified year/component and fills each
-    // component's remaining due in order. Any excess automatically flows to
-    // the next component / next year instead of being over-credited to one
-    // slot. This fixes the bug where a full-balance payment (e.g. ₹1,18,290)
-    // was dumped entirely into Year 1 Tuition while other slots stayed at ₹0.
-    // ─────────────────────────────────────────────────────────────────────────
-    let remaining = payNum;
-    const normalizedCat = (categoryName || catCode).toLowerCase().replace(/[^a-z0-9]/g, '');
-    const startYearIdx = feesObj.years.findIndex((y: any) => y.year === yrNum);
-
-    for (let yi = startYearIdx; yi < feesObj.years.length && remaining > 0; yi++) {
-      const yr = feesObj.years[yi];
-
-      if (Array.isArray(yr.components) && yr.components.length > 0) {
-        // ── Component-based structure ────────────────────────────────────────
-        // For the starting year begin at the specified component; for
-        // subsequent years start at component index 0.
-        let startCI = 0;
-        if (yi === startYearIdx) {
-          const idx = yr.components.findIndex((c: any) => {
-            const cNorm = (c.category || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-            return cNorm === normalizedCat || cNorm.includes(normalizedCat) || normalizedCat.includes(cNorm);
+    // A student with no fee structure yet starts from the course's heads, so the
+    // receipt lists them and the balance is the real one.
+    if (!hasFeeData(feesObj.years) && targetCourseId) {
+      const [courseRes, priorRes] = await Promise.all([
+        pgQuery('SELECT fee_structure_template, tuition_fee, duration FROM courses WHERE id = $1', [targetCourseId]),
+        pgQuery(
+          `SELECT amount, category, category_name, academic_year FROM fee_transactions
+           WHERE student_id = $1 AND status = 'Completed' ORDER BY payment_date, created_at`,
+          [studentId]
+        )
+      ]);
+      const course = courseRes.rows[0];
+      if (course) {
+        const template = typeof course.fee_structure_template === 'string'
+          ? JSON.parse(course.fee_structure_template)
+          : course.fee_structure_template;
+        const discounts = new Map<number, any>(feesObj.years.map((y: any) => [Number(y.year), y]));
+        feesObj.years = yearsFromCourse(template, Number(course.tuition_fee) || 0, Number(course.duration) || 4)
+          .map((y: any) => ({
+            ...y,
+            discount: Number(discounts.get(y.year)?.discount) || 0,
+            discountReason: discounts.get(y.year)?.discountReason || ""
+          }));
+        for (const t of priorRes.rows) {
+          applyFeePayment(feesObj, {
+            year: parseInt(String(t.academic_year || "").replace(/[^0-9]/g, ""), 10) || 1,
+            amount: Number(t.amount) || 0,
+            category: t.category,
+            categoryName: t.category_name
           });
-          if (idx >= 0) startCI = idx;
-        }
-
-        for (let ci = startCI; ci < yr.components.length && remaining > 0; ci++) {
-          const comp = yr.components[ci];
-          const compDue = Math.max(0, (Number(comp.amount) || 0) - (Number(comp.paid) || 0));
-          if (compDue > 0) {
-            const toApply = Math.min(remaining, compDue);
-            comp.paid = (Number(comp.paid) || 0) + toApply;
-            remaining -= toApply;
-          }
-        }
-      } else {
-        // ── Legacy flat structure (tuition / exam / transport / other) ───────
-        // For the starting year try the specified category first, then the rest.
-        const standardCats = ['tuition', 'exam', 'transport', 'other'];
-        const orderedCats = yi === startYearIdx
-          ? [catCode, ...standardCats.filter(c => c !== catCode)]
-          : standardCats;
-
-        for (const cat of orderedCats) {
-          if (remaining <= 0) break;
-          if (!yr[cat]) {
-            // Only create the slot when it is the directly targeted category
-            if (yi === startYearIdx && cat === catCode) {
-              yr[cat] = { total: 0, paid: 0 };
-            } else {
-              continue;
-            }
-          }
-          const catDue = Math.max(0, (Number(yr[cat].total) || 0) - (Number(yr[cat].paid) || 0));
-          if (catDue > 0) {
-            const toApply = Math.min(remaining, catDue);
-            yr[cat].paid = (Number(yr[cat].paid) || 0) + toApply;
-            remaining -= toApply;
-          }
         }
       }
     }
 
-    // If any amount still remains after filling all defined dues (edge case:
-    // payment slightly exceeds structure, e.g. rounding or unconfigured years),
-    // credit the remainder to the originally targeted year/category so the
-    // payment is never silently lost.
-    if (remaining > 0) {
-      const targetYr = feesObj.years.find((y: any) => y.year === yrNum);
-      if (targetYr) {
-        if (Array.isArray(targetYr.components) && targetYr.components.length > 0) {
-          const comp =
-            targetYr.components.find((c: any) => {
-              const cNorm = (c.category || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-              return cNorm === normalizedCat || cNorm.includes(normalizedCat) || normalizedCat.includes(cNorm);
-            });
-          if (comp) {
-            comp.paid = (Number(comp.paid) || 0) + remaining;
-            if ((Number(comp.amount) || 0) < comp.paid) {
-              comp.amount = comp.paid;
-            }
-          } else {
-            // Extra component (e.g. Tie Fee, College T-Shirt, Bag, Blazer, Fine)
-            // Automatically append it to components so it visibly renders in the fee breakdown cards!
-            const newCompName = categoryName || (catCode.charAt(0).toUpperCase() + catCode.slice(1));
-            targetYr.components.push({
-              title: newCompName,
-              category: catCode,
-              amount: remaining,
-              paid: remaining,
-              frequency: 'One Time'
-            });
-          }
-        } else {
-          const fallbackCat = ['tuition', 'exam', 'transport', 'other'].includes(catCode) ? catCode : 'other';
-          if (!targetYr[fallbackCat]) targetYr[fallbackCat] = { total: 0, paid: 0 };
-          targetYr[fallbackCat].paid = (Number(targetYr[fallbackCat].paid) || 0) + remaining;
-          if ((Number(targetYr[fallbackCat].total) || 0) < targetYr[fallbackCat].paid) {
-            targetYr[fallbackCat].total = targetYr[fallbackCat].paid;
-          }
-        }
-      }
-    }
-
-    // Calculate new total and paid fee for the student
-    let newTotalFee = 0;
-    let newPaidFee = 0;
-    feesObj.years.forEach((y: any) => {
-      let yGross = 0;
-      let yPaid = 0;
-      if (Array.isArray(y.components) && y.components.length > 0) {
-        y.components.forEach((c: any) => {
-          yGross += Number(c.amount) || 0;
-          yPaid += Number(c.paid) || 0;
-        });
-      } else {
-        yGross = (Number(y.tuition?.total) || 0) + (Number(y.exam?.total) || 0) + (Number(y.transport?.total) || 0) + (Number(y.other?.total) || 0);
-        yPaid = (Number(y.tuition?.paid) || 0) + (Number(y.exam?.paid) || 0) + (Number(y.transport?.paid) || 0) + (Number(y.other?.paid) || 0);
-      }
-      const yDisc = Number(y.discount) || 0;
-      newTotalFee += Math.max(0, yGross - yDisc);
-      newPaidFee += yPaid;
+    const headPayments = Array.isArray(allocations) ? allocations : [];
+    const addons = Array.isArray(addonItems) ? addonItems.filter((a: any) => Number(a?.amount) > 0) : [];
+    const receiptRows = applyFeePayment(feesObj, {
+      year: yrNum,
+      amount: payNum,
+      allocations: headPayments,
+      addonItems: addons,
+      category: catCode,
+      categoryName
     });
+    const addonDisplayNames: string[] = addons.map((a: any) => String(a.name || a.title || a.category || "Add-on").trim());
 
-    const newBalance = Math.max(0, newTotalFee - newPaidFee);
-    const newStatus = newPaidFee >= newTotalFee && newTotalFee > 0 ? 'paid' : (newPaidFee > 0 ? 'partial' : 'unpaid');
+    const { total: newTotalFee, paid: newPaidFee, balance: newBalance, status: newStatus } = feeTotals(feesObj.years);
 
     // 3. Determine unique receipt number and transaction ID
     const randomSuffix = Math.floor(1000 + Math.random() * 9000);
@@ -385,33 +236,13 @@ export async function POST(request: Request) {
     const txnUUID = `txn_${Date.now()}_${randomSuffix}`;
     const txnDateObj = paymentDate ? new Date(paymentDate) : new Date();
 
-    // Build persisted breakup for receipt display (uses explicit body.breakup if sent, otherwise derives from target year components including selected add-ons)
-    let persistedBreakup: any[] = Array.isArray(body.breakup) && body.breakup.length > 0 ? body.breakup : [];
-    if (persistedBreakup.length === 0) {
-      const targetYrAfter = feesObj.years.find((y: any) => y.year === yrNum);
-      if (targetYrAfter && Array.isArray(targetYrAfter.components) && targetYrAfter.components.length > 0) {
-        persistedBreakup = targetYrAfter.components.map((c: any) => {
-          const cName = c.category || c.title || 'Fee Item';
-          const cNorm = cName.toLowerCase().replace(/[^a-z0-9]/g, '');
-          const cDue = Number(c.amount) || 0;
-          const cPaid = Number(c.paid) || 0;
-          return {
-            particulars: cName,
-            category: cName,
-            due: cDue,
-            paid: cPaid,
-            balance: Math.max(0, cDue - cPaid),
-            isAddon: Boolean(c.isAddon) || addonNormalizedNames.has(cNorm),
-            dueDate: txnDateObj.toISOString()
-          };
-        });
-      }
-    }
+    // Saved with the receipt so a reprint always shows the same heads and amounts
+    const persistedBreakup = receiptRows.map(r => ({ ...r, dueDate: txnDateObj.toISOString() }));
 
     const baseCategoryName = categoryName || catCode.toUpperCase();
-    const finalCategoryName = addonDisplayNames.length > 0 && !addonDisplayNames.every(n => baseCategoryName.toLowerCase().includes(n.toLowerCase()))
+    const finalCategoryName = (headPayments.length === 0 && addonDisplayNames.length > 0 && !addonDisplayNames.every(n => baseCategoryName.toLowerCase().includes(n.toLowerCase()))
       ? `${baseCategoryName} + ${addonDisplayNames.join(', ')}`
-      : baseCategoryName;
+      : baseCategoryName).slice(0, 255);
 
     // 4. Insert transaction into PostgreSQL
     const insertTxnRes = await pgQuery(`
@@ -509,6 +340,9 @@ export async function POST(request: Request) {
     });
 
   } catch (error: any) {
+    if (error instanceof FeePaymentError) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
     console.error("POST /api/finance/transactions error:", error);
     return NextResponse.json({ error: error.message || "Failed to record transaction" }, { status: 500 });
   }

@@ -56,6 +56,7 @@ export default function ReceiptModal({ isOpen, onClose, receiptData }: ReceiptMo
           ? receiptData.breakup.map((b: any) => ({
               particulars: b.particulars || b.categoryName || b.category || "Fee Item",
               due: Number(b.due ?? b.amount ?? 0),
+              ...(b.paidNow !== undefined ? { paidNow: Number(b.paidNow) } : {}),
               paid: Number(b.paid ?? b.received ?? b.amount ?? 0),
               balance: Number(b.balance ?? Math.max(0, Number(b.due ?? b.amount ?? 0) - Number(b.paid ?? b.received ?? b.amount ?? 0))),
               isAddon: Boolean(b.isAddon),
@@ -121,6 +122,10 @@ export default function ReceiptModal({ isOpen, onClose, receiptData }: ReceiptMo
       });
     });
   }
+
+  // Receipts that saved each head's share of this payment get a column for it
+  const showPaidNow = effectiveBreakdown.some((b: any) => b.paidNow !== undefined);
+  const tableTotalPaidNow = effectiveBreakdown.reduce((s: number, b: any) => s + (Number(b.paidNow) || 0), 0);
 
   // Calculate table totals dynamically from effectiveBreakdown if present
   let tableTotalDue = 0;
@@ -441,7 +446,8 @@ export default function ReceiptModal({ isOpen, onClose, receiptData }: ReceiptMo
                   <th className="py-2 px-3 w-28">Due Date</th>
                   <th className="py-2 px-3">Particulars</th>
                   <th className="py-2 px-3 text-right">Dues (Rs.)</th>
-                  <th className="py-2 px-3 text-right">Received (Rs.)</th>
+                  {showPaidNow && <th className="py-2 px-3 text-right">Paid Now (Rs.)</th>}
+                  <th className="py-2 px-3 text-right">{showPaidNow ? "Total Paid (Rs.)" : "Received (Rs.)"}</th>
                   <th className="py-2 px-3 text-right">Balance (Rs.)</th>
                 </tr>
               </thead>
@@ -469,6 +475,11 @@ export default function ReceiptModal({ isOpen, onClose, receiptData }: ReceiptMo
                         <td className="py-1.5 px-3 text-right font-mono font-semibold text-slate-800">
                           {itemDue.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </td>
+                        {showPaidNow && (
+                          <td className="py-1.5 px-3 text-right font-mono font-bold text-slate-900">
+                            {(Number(item.paidNow) || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </td>
+                        )}
                         <td className="py-1.5 px-3 text-right font-mono font-bold text-emerald-700">
                           {itemPaid.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                         </td>
@@ -505,6 +516,11 @@ export default function ReceiptModal({ isOpen, onClose, receiptData }: ReceiptMo
                   <td className="py-2 px-3 text-right font-mono text-slate-900">
                     {tableTotalDue.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </td>
+                  {showPaidNow && (
+                    <td className="py-2 px-3 text-right font-mono text-slate-900">
+                      {tableTotalPaidNow.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </td>
+                  )}
                   <td className="py-2 px-3 text-right font-mono text-emerald-800">
                     {tableTotalPaid.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </td>

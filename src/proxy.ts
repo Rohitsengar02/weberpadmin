@@ -40,7 +40,9 @@ export function proxy(request: NextRequest) {
     const readRequest = ['GET', 'HEAD', 'OPTIONS'].includes(request.method);
     const sessionRequest = request.method === 'POST' &&
       ['/api/auth/login', '/api/auth/logout'].includes(pathname);
-    if (!sessionRequest && (!session || !permitsApi(session.role, request.nextUrl, request.method) || (restrictedDeployment && !isAdmin))) {
+    // Logout also accepts GET, and must work after a session expires.
+    const publicRequest = sessionRequest || pathname === '/api/auth/logout';
+    if (!publicRequest && (!session || !permitsApi(session.role, request.nextUrl, request.method) || (restrictedDeployment && !isAdmin))) {
       return NextResponse.json({ error: "Access denied" }, { status: session ? 403 : 401 });
     }
     if (process.env.POSTGRES_READ_ONLY === '1' && !readRequest && !sessionRequest) {
@@ -64,7 +66,8 @@ export function proxy(request: NextRequest) {
   if (!portal || (restrictedDeployment && !isAdmin)) {
     return NextResponse.redirect(new URL('/login', request.url));
   }
-  if (!isAdmin && pathname.split('/')[1] !== portal) {
+  const section = pathname.split('/')[1];
+  if (!isAdmin && section !== portal && !(portal === 'office' && section === 'admissions')) {
     return NextResponse.redirect(new URL('/' + portal, request.url));
   }
   if (userPayload.role.trim().toLowerCase() === 'accountant' &&
@@ -85,5 +88,7 @@ export const config = {
     '/lab/:path*',
     '/office/:path*',
     '/student/:path*',
+    '/academics/:path*',
+    '/admissions/:path*',
   ],
 };

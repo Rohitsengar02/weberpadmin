@@ -4,8 +4,10 @@ import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { ArrowRightLeft, Search, Loader2, CheckCircle2, AlertTriangle, Zap, RefreshCw, Clock, RotateCcw } from "lucide-react";
 import dayjs from "dayjs";
+import { useLiveFetch } from "@/lib/liveData";
 
 export default function Circulation() {
+  const [liveFetch, live] = useLiveFetch();
   const [issues, setIssues] = useState<any[]>([]);
   const [items, setItems] = useState<any[]>([]);
   const [students, setStudents] = useState<any[]>([]);
@@ -61,16 +63,16 @@ export default function Circulation() {
     } catch (_) {}
 
     fetchData(false);
-  }, []);
+  }, [live]);
 
   const fetchData = async (showRefresh = true) => {
     if (showRefresh) setIsRefreshing(true);
     try {
       const [issuesRes, itemsRes, studentsRes, staffRes] = await Promise.all([
-        fetch("/api/lab-issues"),
-        fetch("/api/lab-inventory"),
-        fetch("/api/students?view=picker"),
-        fetch("/api/users/staff")
+        liveFetch("/api/lab-issues", showRefresh),
+        liveFetch("/api/lab-inventory", showRefresh),
+        liveFetch("/api/students?view=picker", showRefresh),
+        liveFetch("/api/users/staff", showRefresh)
       ]);
       const iData = await issuesRes.json();
       const itData = await itemsRes.json();

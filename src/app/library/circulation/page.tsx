@@ -6,6 +6,7 @@ import {
   ArrowRightLeft, UserCheck, BookOpen, 
   Calendar, CheckCircle2, AlertCircle, Loader2, Search
 } from "lucide-react";
+import { useLiveFetch } from "@/lib/liveData";
 
 export default function Circulation() {
   const [activeTab, setActiveTab] = useState<"issue" | "return">("issue");
@@ -98,6 +99,7 @@ function SearchableSelect({ options, placeholder, value, onChange, icon: Icon }:
 }
 
 function IssueBookPanel() {
+  const [liveFetch, live] = useLiveFetch();
   const [students, setStudents] = useState<any[]>([]);
   const [books, setBooks] = useState<any[]>([]);
   
@@ -112,16 +114,19 @@ function IssueBookPanel() {
   const [success, setSuccess] = useState(false);
 
   useEffect(() => {
-    fetch("/api/students?view=picker")
+    liveFetch("/api/students?view=picker")
       .then(res => res.ok ? res.json() : [])
       .then(data => setStudents(Array.isArray(data) ? data : []))
       .catch(e => console.error(e));
       
-    fetch("/api/library/books")
+    liveFetch("/api/library/books")
       .then(res => res.ok ? res.json() : [])
       .then(data => setBooks(Array.isArray(data) ? data : []))
       .catch(e => console.error(e));
     
+  }, [live]);
+
+  useEffect(() => {
     // Default due date: 14 days from now
     const date = new Date();
     date.setDate(date.getDate() + 14);
@@ -261,13 +266,14 @@ function IssueBookPanel() {
 }
 
 function ReturnBookPanel() {
+  const [liveFetch, live] = useLiveFetch();
   const [activeIssues, setActiveIssues] = useState<any[]>([]);
   const [selectedIssueId, setSelectedIssueId] = useState("");
   const [isReturning, setIsReturning] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    fetch("/api/library/circulation")
+    liveFetch("/api/library/circulation")
       .then(res => res.ok ? res.json() : [])
       .then(data => {
         if (Array.isArray(data)) {
@@ -279,7 +285,7 @@ function ReturnBookPanel() {
         console.error(err);
         setIsLoading(false);
       });
-  }, []);
+  }, [live]);
 
   const handleReturn = async () => {
     if (!selectedIssueId) return alert("Please select a book to return");

@@ -3,8 +3,10 @@
 import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Loader2, Plus, Trash2, BookOpen, Search, Zap, RefreshCw } from "lucide-react";
+import { useLiveFetch } from "@/lib/liveData";
 
 export default function SubjectLabMapping() {
+  const [liveFetch, live] = useLiveFetch();
   const [mappings, setMappings] = useState<any[]>([]);
   const [labs, setLabs] = useState<any[]>([]);
   const [faculty, setFaculty] = useState<any[]>([]);
@@ -43,15 +45,15 @@ export default function SubjectLabMapping() {
     } catch (_) {}
 
     fetchData(false);
-  }, []);
+  }, [live]);
 
   const fetchData = async (showRefresh = true) => {
     if (showRefresh) setIsRefreshing(true);
     try {
       const [mappingsRes, labsRes, facRes] = await Promise.all([
-        fetch("/api/subject-lab-mapping"),
-        fetch("/api/labs"),
-        fetch("/api/users/staff")
+        liveFetch("/api/subject-lab-mapping", showRefresh),
+        liveFetch("/api/labs", showRefresh),
+        liveFetch("/api/users/staff", showRefresh)
       ]);
       const mData = await mappingsRes.json();
       const lData = await labsRes.json();

@@ -14,8 +14,10 @@ import {
 } from 'recharts';
 
 import { getSocket } from "@/lib/socket";
+import { useLiveFetch } from "@/lib/liveData";
 
 export default function AdmissionsDashboard() {
+  const [liveFetch, live] = useLiveFetch();
   const router = useRouter();
   const [isLoading, setIsLoading] = useState(true);
   const [courses, setCourses] = useState<any[]>([]);
@@ -36,12 +38,16 @@ export default function AdmissionsDashboard() {
     };
   }, []);
 
+  useEffect(() => {
+    if (live) void fetchData();
+  }, [live]);
+
   const fetchData = async () => {
     setIsLoading(true);
     try {
       const [appsRes, coursesRes] = await Promise.all([
-        fetch("/api/applications"),
-        fetch("/api/courses")
+        liveFetch("/api/applications"),
+        liveFetch("/api/courses")
       ]);
       const appsData = await appsRes.json();
       const coursesData = await coursesRes.json();

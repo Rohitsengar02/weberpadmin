@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import { Plus, Save, Trash2, Calendar, Clock, BookOpen, AlertCircle, Edit } from "lucide-react";
+import { referenceFetch } from "@/lib/liveData";
 
 export default function ExamsDashboard() {
   const [branches, setBranches] = useState<any[]>([]);
@@ -19,12 +20,12 @@ export default function ExamsDashboard() {
   const [editingId, setEditingId] = useState<string | null>(null);
   
   useEffect(() => {
-    fetch("/api/branches").then(res => res.json()).then(setBranches);
+    referenceFetch("/api/branches").then(res => res.json()).then(setBranches);
   }, []);
 
   useEffect(() => {
     if (selectedBranch) {
-      fetch(`/api/courses?branchId=${selectedBranch}`).then(res => res.json()).then(setCourses);
+      referenceFetch(`/api/courses?branchId=${selectedBranch}`).then(res => res.json()).then(setCourses);
     } else {
       setCourses([]);
       setSelectedCourse("");

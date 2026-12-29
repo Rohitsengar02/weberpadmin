@@ -29,6 +29,7 @@ import {
   ArrowRight,
   User
 } from "lucide-react";
+import { useLiveFetch } from "@/lib/liveData";
 
 interface BookItem {
   _id: string;
@@ -82,6 +83,7 @@ interface CirculationRecord {
 }
 
 export default function LibraryDashboard() {
+  const [liveFetch, live] = useLiveFetch();
   const [activeTab, setActiveTab] = useState<"catalog" | "circulation" | "issue" | "analytics">("catalog");
   const [stats, setStats] = useState<any>(null);
   const [circulation, setCirculation] = useState<CirculationRecord[]>([]);
@@ -135,9 +137,9 @@ export default function LibraryDashboard() {
     try {
       setLoading(true);
       const [statsRes, circRes, booksRes] = await Promise.all([
-        fetch("/api/library/stats"),
-        fetch("/api/library/circulation?status=all"),
-        fetch("/api/library/books")
+        liveFetch("/api/library/stats"),
+        liveFetch("/api/library/circulation?status=all"),
+        liveFetch("/api/library/books")
       ]);
       
       if (statsRes.ok) setStats(await statsRes.json());
@@ -153,7 +155,7 @@ export default function LibraryDashboard() {
 
   useEffect(() => {
     fetchData();
-  }, []);
+  }, [live]);
 
   // Categories list
   const categories = useMemo(() => {

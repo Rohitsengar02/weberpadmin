@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { query as pgQuery } from '@/lib/postgres';
 import { mapPgTransactions } from '@/lib/financeMapper';
 import { getCache, setCache, DEFAULT_CACHE_TTL } from '@/lib/redis';
+import { hasHeadPayments } from '@/lib/feeAllocation';
 
 export const dynamic = 'force-dynamic';
 
@@ -131,6 +132,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
       // Filter transactions for this academic year
       const yearTxns = transactions.filter((t: any) => {
+        // Receipts with per-head amounts are already in the components' paid totals
+        if (hasHeadPayments(t.breakup)) return false;
         if (t.academicYear === `Year ${yNum}` || t.academicYear === String(yNum)) return true;
         if (t.semester === (yNum * 2 - 1) || t.semester === (yNum * 2)) return true;
         return false;

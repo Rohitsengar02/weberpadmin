@@ -23,6 +23,7 @@ import {
   CheckCircle
 } from "lucide-react";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+import { referenceFetch } from "@/lib/liveData";
 
 export default function AttendanceAnalyticsDashboard() {
   const [activeTab, setActiveTab] = useState("Mark Attendance");
@@ -102,7 +103,7 @@ export default function AttendanceAnalyticsDashboard() {
     if (resetBranch) {
       const fetchResetCourses = async () => {
         try {
-          const res = await fetch(`/api/courses?branchId=${resetBranch}`);
+          const res = await referenceFetch(`/api/courses?branchId=${resetBranch}`);
           setResetCourses(await res.json());
         } catch (e) {}
       };
@@ -156,14 +157,14 @@ export default function AttendanceAnalyticsDashboard() {
 
   const fetchBranches = async () => {
     try {
-      const res = await fetch("/api/branches");
+      const res = await referenceFetch("/api/branches");
       setBranches(await res.json());
     } catch (e) {}
   };
 
   const fetchCourses = async (branchId: string) => {
     try {
-      const res = await fetch(`/api/courses?branchId=${branchId}`);
+      const res = await referenceFetch(`/api/courses?branchId=${branchId}`);
       setCourses(await res.json());
     } catch (e) {}
   };

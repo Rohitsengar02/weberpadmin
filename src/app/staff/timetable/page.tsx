@@ -3,15 +3,17 @@
 import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import { Calendar, Clock, MapPin, Loader2, Users } from "lucide-react";
+import { useLiveFetch } from "@/lib/liveData";
 
 export default function StaffTimetableScreen() {
+  const [liveFetch, live] = useLiveFetch();
   const [schedule, setSchedule] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
     async function fetchTimetable() {
       try {
-        const res = await fetch("/api/staff/timetable", { cache: 'no-store' });
+        const res = await liveFetch("/api/staff/timetable");
         if (res.ok) {
           const data = await res.json();
           setSchedule(data.schedule || []);
@@ -23,7 +25,7 @@ export default function StaffTimetableScreen() {
       }
     }
     fetchTimetable();
-  }, []);
+  }, [live]);
 
   const days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
   

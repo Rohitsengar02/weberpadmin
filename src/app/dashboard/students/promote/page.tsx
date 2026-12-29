@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { Users, GraduationCap, ChevronRight, CheckCircle2, AlertCircle, Loader2 } from "lucide-react";
+import { referenceFetch } from "@/lib/liveData";
 
 export default function BatchPromotePage() {
   const [branches, setBranches] = useState<any[]>([]);
@@ -32,9 +33,9 @@ export default function BatchPromotePage() {
     }
 
     Promise.all([
-      fetch("/api/branches").then(res => res.json()),
-      fetch("/api/courses").then(res => res.json()),
-      fetch("/api/students?view=sessions").then(res => res.json())
+      referenceFetch("/api/branches").then(res => res.json()),
+      referenceFetch("/api/courses").then(res => res.json()),
+      referenceFetch("/api/students?view=sessions").then(res => res.json())
     ]).then(([branchesData, coursesData, studentsData]) => {
       setBranches(Array.isArray(branchesData) ? branchesData : []);
       setCourses(Array.isArray(coursesData) ? coursesData : []);

@@ -4,8 +4,10 @@ import { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Plus, Edit2, Trash2, PackageSearch, Loader2, AlertCircle } from "lucide-react";
 import dayjs from "dayjs";
+import { useLiveFetch } from "@/lib/liveData";
 
 export default function InventoryManagement() {
+  const [liveFetch, live] = useLiveFetch();
   const [items, setItems] = useState<any[]>([]);
   const [labs, setLabs] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -30,7 +32,7 @@ export default function InventoryManagement() {
 
   useEffect(() => {
     fetchData();
-  }, [search, selectedLab]);
+  }, [search, selectedLab, live]);
 
   const fetchData = async () => {
     setIsLoading(true);
@@ -40,8 +42,8 @@ export default function InventoryManagement() {
       if (selectedLab) url += `lab=${selectedLab}&`;
 
       const [itemsRes, labsRes] = await Promise.all([
-        fetch(url),
-        fetch("/api/labs")
+        liveFetch(url),
+        liveFetch("/api/labs")
       ]);
       const itemsData = await itemsRes.json();
       const labsData = await labsRes.json();

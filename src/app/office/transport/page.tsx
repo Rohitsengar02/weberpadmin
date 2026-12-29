@@ -9,14 +9,16 @@ import {
   CheckCircle,
   XCircle
 } from "lucide-react";
+import { useLiveFetch } from "@/lib/liveData";
 
 export default function TransportDashboard() {
+  const [liveFetch, live] = useLiveFetch();
   const [buses, setBuses] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
 
   const fetchBuses = async () => {
     try {
-      const res = await fetch("/api/transport/buses");
+      const res = await liveFetch("/api/transport/buses");
       if (res.ok) {
         setBuses(await res.json());
       }
@@ -29,7 +31,7 @@ export default function TransportDashboard() {
 
   useEffect(() => {
     fetchBuses();
-  }, []);
+  }, [live]);
 
   const handleDelete = async (id: string) => {
     if (!confirm("Are you sure you want to delete this bus?")) return;

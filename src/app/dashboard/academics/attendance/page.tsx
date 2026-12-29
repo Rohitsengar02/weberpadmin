@@ -21,6 +21,7 @@ import {
   UserX,
   FileSpreadsheet
 } from "lucide-react";
+import { referenceFetch } from "@/lib/liveData";
 
 export default function AttendancePage() {
   const today = new Date().toISOString().split('T')[0];
@@ -66,8 +67,8 @@ export default function AttendancePage() {
   const fetchBranches = async () => {
     try {
       const [bRes, cRes] = await Promise.all([
-        fetch("/api/branches"),
-        fetch("/api/courses")
+        referenceFetch("/api/branches"),
+        referenceFetch("/api/courses")
       ]);
       const bData = await bRes.json();
       const cData = await cRes.json();

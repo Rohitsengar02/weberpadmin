@@ -5,8 +5,10 @@ import { motion, AnimatePresence } from "framer-motion";
 import { MessageSquare, Calendar as CalendarIcon, Loader2, Plus, X, Send, ChevronDown, ChevronUp } from "lucide-react";
 
 import { getSocket } from "@/lib/socket";
+import { useLiveFetch } from "@/lib/liveData";
 
 export default function AdminNoticesScreen() {
+  const [liveFetch, live] = useLiveFetch();
   const [inboxNotices, setInboxNotices] = useState<any[]>([]);
   const [sentNotices, setSentNotices] = useState<any[]>([]);
   const [activeTab, setActiveTab] = useState<"inbox" | "sent">("sent");
@@ -40,10 +42,14 @@ export default function AdminNoticesScreen() {
     };
   }, []);
 
+  useEffect(() => {
+    if (live) void fetchData();
+  }, [live]);
+
   async function fetchData() {
     setIsLoading(true);
     try {
-      const res = await fetch("/api/admin/notices");
+      const res = await liveFetch("/api/admin/notices");
       if (res.ok) {
         const data = await res.json();
         setInboxNotices(data.inboxNotices || []);
@@ -51,8 +57,8 @@ export default function AdminNoticesScreen() {
       }
       
       const [coursesRes, branchesRes] = await Promise.all([
-        fetch("/api/courses"),
-        fetch("/api/branches")
+        liveFetch("/api/courses"),
+        liveFetch("/api/branches")
       ]);
       
       if (coursesRes.ok) {

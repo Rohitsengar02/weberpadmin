@@ -7,8 +7,10 @@ import {
   CheckCircle2, User, Calendar, Loader2
 } from "lucide-react";
 import dayjs from "dayjs";
+import { useLiveFetch } from "@/lib/liveData";
 
 export default function FinesPage() {
+  const [liveFetch, live] = useLiveFetch();
   const [fines, setFines] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -16,11 +18,11 @@ export default function FinesPage() {
 
   useEffect(() => {
     fetchFines();
-  }, []);
+  }, [live]);
 
   const fetchFines = async () => {
     try {
-      const res = await fetch("/api/library/circulation");
+      const res = await liveFetch("/api/library/circulation");
       const data = await res.json();
       if (Array.isArray(data)) {
         // Filter only those with fines
