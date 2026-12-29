@@ -1013,7 +1013,7 @@ export default function FinanceDashboard() {
 
     observer.observe(sentinel);
     return () => observer.disconnect();
-  }, [filteredStudents.length]);
+  }, [filteredStudents.length, visibleCount]);
 
   // Aggregated Overview Metrics
   const institutionalMetrics = useMemo(() => {
