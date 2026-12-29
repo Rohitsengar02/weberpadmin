@@ -82,16 +82,15 @@ body {
 .maya-rail ul a[aria-current] > div {background:var(--blue);color:white;box-shadow:0 4px 12px #0b4cc426;}
 .maya-rail ul a[aria-current] svg {color:white;}
 .maya-toolbar {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px clamp(14px,3vw,42px);position:sticky;top:0;z-index:35;border-bottom:1px solid var(--line);}
-.maya-location,.maya-find,.maya-icon-link,.maya-heading-actions,.maya-heading-actions button {display:flex;align-items:center;gap:9px;}
-.maya-location,.maya-heading-actions {color:var(--secondary);font-size:13px;}
+.maya-location,.maya-find,.maya-icon-link {display:flex;align-items:center;gap:9px;}
+.maya-location {color:var(--secondary);font-size:13px;}
 .maya-location strong {color:var(--ink);font-weight:600;}
-.maya-find,.maya-icon-link,.maya-heading-actions button {background:#ffffffb8;border:1px solid var(--line);border-radius:100px;padding:9px 14px;color:var(--ink);font-size:13px;font-weight:600;}
+.maya-find,.maya-icon-link {background:#ffffffb8;border:1px solid var(--line);border-radius:100px;padding:9px 14px;color:var(--ink);font-size:13px;font-weight:600;}
 .maya-icon-link {padding:9px;}
 .maya-content {padding:clamp(16px,2.4vw,36px);width:100%;}
 .maya-page-heading {display:flex;align-items:end;justify-content:space-between;gap:18px;flex-wrap:wrap;padding:16px 0 12px;}
 .maya-page-heading h1,.maya-directory-head h1 {font-size:clamp(26px,2.45vw,38px);font-weight:680;letter-spacing:-.04em;line-height:1.08;color:var(--ink);}
 .maya-page-heading p {color:var(--secondary);margin-top:8px;font-size:14px;}
-.maya-page-heading .maya-date {margin:0 0 8px;font-weight:550;}
 .maya-shell :is(button,a,input,select,textarea):focus-visible {outline:3px solid #1667c4;outline-offset:3px;}
 .maya-shell :where(main) .font-black {font-weight:650;}
 .maya-shell :where(main) .text-slate-400 {color:#576a7c;}
@@ -114,16 +113,24 @@ body {
 .maya-exports .group a {background:#fff;color:var(--blue);border-color:#cfdeec;}
 .maya-exports .group span {background:#e6edf2;color:#435567;}
 .maya-seed-head button {background:var(--blue);color:white;box-shadow:none;border:0;border-radius:100px;}
+.maya-menu-button {display:none;place-items:center;width:40px;height:40px;border-radius:10px;color:var(--ink);flex-shrink:0;}
+.maya-menu-button:hover {background:#eaf2ff;}
+.maya-drawer {margin:0;padding:0;border:0;width:min(84vw,290px);height:100dvh;max-height:100dvh;background:#fff;color:var(--ink);}
+.maya-drawer::backdrop {background:#0b244a70;}
+.maya-drawer .maya-rail {width:100%;border:0;}
+.maya-drawer > button {position:absolute;z-index:21;top:24px;right:12px;display:grid;place-items:center;width:40px;height:40px;border-radius:10px;}
+.maya-drawer > button:hover {background:#eaf2ff;}
 @media(max-width:1000px) {
-  .maya-rail {display:none;}
+  .maya-shell > .maya-rail {display:none;}
+  .maya-menu-button {display:grid;}
   .maya-location > span {display:none;}
   .maya-toolbar {gap:6px;}
-  .maya-toolbar .maya-location {min-width:0;}
+  .maya-toolbar .maya-location {min-width:0;margin-right:auto;}
 }
 @media(max-width:540px) {
   .maya-content {padding:14px;}
-  .maya-heading-actions {flex-wrap:wrap;}
-  .maya-toolbar .maya-find {padding:8px 10px;}
+  .maya-toolbar .maya-find {padding:9px;}
+  .maya-toolbar .maya-find span {display:none;}
   .maya-toolbar > div:last-child {gap:6px;}
   .maya-toolbar > div:last-child > div:last-child {padding-left:6px;}
   .maya-directory-head > div > div:last-child > div:first-child {width:100%;justify-content:center;}
@@ -200,7 +207,7 @@ body {
 .maya-entry input::placeholder { color: #596e8b; }
 .maya-entry button { min-height: 44px; padding-left: 10px; }
 .maya-access form > label { font-size: 14px; font-weight: 600; }
-.maya-continue, .maya-heading-actions button {
+.maya-continue {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -210,7 +217,7 @@ body {
   border-color: transparent;
 }
 .maya-continue { margin-top: 30px; width: 100%; font-weight: 600; border-radius: 14px; padding: 16px; box-shadow: 0 6px 18px #1257d32b; }
-.maya-continue:hover, .maya-heading-actions button:hover { background: #0b45af; }
+.maya-continue:hover { background: #0b45af; }
 .maya-access :is(a,button):focus-visible { outline: 3px solid #5288ee; outline-offset: 3px; }
 .maya-access button, .maya-shell button:enabled { cursor: pointer; }
 .maya-access button:disabled { opacity: .7; cursor: wait; }
@@ -221,47 +228,7 @@ body {
 .maya-rail ul a:not([aria-current]):hover > div { background: #eef5ff; color: var(--blue); }
 .maya-avatar { display:grid; place-items:center; border-radius:50%; width:36px; height:36px; color:#0b48af; background:#e1edff; font-size:13px; font-weight:650; overflow:hidden; }
 .maya-avatar img { width:100%; height:100%; object-fit:cover; }
-.maya-overview .maya-page-heading {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  background: linear-gradient(110deg, #0b3ca5, #1565dd 64%, #1757c3);
-  color: white;
-  padding: clamp(22px, 2.3vw, 36px);
-  border-radius: 22px;
-  align-items: center;
-}
-.maya-overview .maya-overview-photo {
-  z-index: -1;
-  object-fit: cover;
-  object-position: center 53%;
-  margin-left: auto;
-  max-width: 58%;
-  mask-image: linear-gradient(90deg, transparent, black 70%);
-  opacity: .36;
-}
-.maya-overview .maya-page-heading h1 { color:white; }
-.maya-overview .maya-date { color:#e2eeff; }
-.maya-overview .maya-heading-actions { color:white; font-weight:550; }
-.maya-overview .maya-heading-actions span { text-shadow:0 1px 6px #052469; }
-.maya-overview .maya-heading-actions button { background:white; color:var(--blue); }
-.maya-metrics { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:12px; }
-.maya-metrics a {
-  background:white;
-  border:1px solid var(--line);
-  border-radius:18px;
-  padding:clamp(14px,1.25vw,22px);
-  transition:border-color .16s, box-shadow .16s;
-}
-.maya-metrics a:hover { border-color:#99bffb; box-shadow:0 5px 20px #15376b0d; }
-.maya-metrics a > div { display:flex; align-items:center; justify-content:space-between; color:var(--blue); }
-.maya-metrics a svg:first-child { padding:8px; height:36px; width:36px; border-radius:12px; background:#eaf2ff; }
-.maya-metrics a svg:last-child { color:#6a84ac; }
-.maya-metrics p { margin-top:14px; font-size:13px; font-weight:550; color:var(--secondary); }
-.maya-metrics strong { display:inline-block; font-size:clamp(21px,1.7vw,29px); letter-spacing:-.045em; font-weight:680; }
-.maya-metrics small { display:inline-block; font-size:12px; margin-left:6px; color:var(--secondary); }
-.maya-overview .rounded-3xl, .maya-directory .bg-white.rounded-2xl { border-color:var(--line); box-shadow:0 2px 6px #112d5a06; }
-.maya-overview .rounded-3xl { border-radius:20px; }
+.maya-directory .bg-white.rounded-2xl { border-color:var(--line); box-shadow:0 2px 6px #112d5a06; }
 .maya-directory-head > div > div:last-child > button,
 .maya-directory-head a:first-of-type button { background:white; color:var(--blue); border:1px solid #c6d9f3; box-shadow:none; }
 .maya-directory-head button:hover { filter:brightness(.96); }
@@ -273,26 +240,19 @@ body {
 .maya-directory th { background:#f2f7fe; color:#465f82; font-size:11px; letter-spacing:.03em; }
 .maya-directory :is(td, th):first-child { padding-left:20px; }
 .maya-directory td .text-slate-300 { color:var(--secondary); }
-@media (max-width: 1300px) {
-  .maya-metrics { grid-template-columns:repeat(3,minmax(0,1fr)); }
-}
 @media (max-width: 800px) {
   .maya-access { grid-template-columns:1fr; grid-template-rows:auto 1fr; }
   .maya-access aside { padding:20px 24px; }
   .maya-identity { font-size:19px; }
   .maya-identity img { width:38px; }
   .maya-access section { align-items:start; padding-block:34px; }
-  .maya-campus, .maya-building, .maya-overview-photo { display:none; }
+  .maya-campus, .maya-building { display:none; }
   .maya-directory-head > div { align-items:stretch; }
   .maya-directory-head > div > div:last-child { gap:6px; }
   .maya-directory-head > div > div:last-child :is(button, a) { flex:1; }
   .maya-directory-head > div > div:last-child button { width:100%; justify-content:center; padding-inline:7px; }
 }
 @media (max-width: 620px) {
-  .maya-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; }
-  .maya-metrics a { padding:12px 14px; }
-  .maya-metrics p { margin-top:7px; }
-  .maya-overview .maya-heading-actions { width:100%; justify-content:space-between; }
   .maya-directory-stats > div { padding:13px; }
   .maya-directory-stats > div > div:last-child { width:28px; height:28px; }
   .maya-directory-stats > div > div > span { font-size:12px; }

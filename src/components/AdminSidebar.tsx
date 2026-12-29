@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { 
@@ -71,7 +72,7 @@ export default function AdminSidebar() {
     <div className="maya-rail w-60 shrink-0 bg-white h-screen flex flex-col z-20 sticky top-0 border-r border-slate-800">
       <div className="p-8 pb-6 flex items-center gap-3">
         <div className="w-10 h-10 rounded-lg bg-white flex items-center justify-center overflow-hidden shrink-0">
-          <img src="/logo.png" alt="Logo" className="w-full h-full object-contain p-1" />
+          <Image src="/logo.png" alt="Maya Group of Institution" width={40} height={40} className="w-full h-full object-contain p-1" />
         </div>
         <div className="flex flex-col">
           <span className="font-bold text-slate-900 text-lg leading-tight uppercase tracking-wide">Maya ERP</span>
