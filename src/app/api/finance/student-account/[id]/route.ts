@@ -43,7 +43,21 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       LEFT JOIN courses c ON (s.selected_program = c.id OR (s.selected_program IS NULL AND s.course_code = c.code))
       WHERE s.id = $1
     `;
-    const stuRes = await pgQuery(stuSql, [studentId]);
+    const txnsSql = `
+      SELECT 
+        t.*,
+        c.name as course_name,
+        c.code as course_code,
+        c.duration as course_duration
+      FROM fee_transactions t
+      LEFT JOIN courses c ON t.course_id = c.id
+      WHERE t.student_id = $1
+      ORDER BY t.payment_date DESC, t.created_at DESC
+    `;
+    const [stuRes, txnsRes] = await Promise.all([
+      pgQuery(stuSql, [studentId]),
+      pgQuery(txnsSql, [studentId])
+    ]);
     if (stuRes.rows.length === 0) {
       return NextResponse.json({ error: 'Student not found' }, { status: 404 });
     }
@@ -68,19 +82,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       }
     }
 
-    // 3. Query all transactions for this student
-    const txnsSql = `
-      SELECT 
-        t.*,
-        c.name as course_name,
-        c.code as course_code,
-        c.duration as course_duration
-      FROM fee_transactions t
-      LEFT JOIN courses c ON t.course_id = c.id
-      WHERE t.student_id = $1
-      ORDER BY t.payment_date DESC, t.created_at DESC
-    `;
-    const txnsRes = await pgQuery(txnsSql, [studentId]);
     const transactions = mapPgTransactions(txnsRes.rows);
 
     const duration = Number(studentRow.course_duration) || 4;

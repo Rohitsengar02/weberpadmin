@@ -93,7 +93,7 @@ export default function AdminSidebar() {
 
                 return (
                   <li key={item.path}>
-                    <Link prefetch={item.path === "/dashboard/students" || item.path === "/dashboard" ? null : false} href={item.path} aria-current={isActive ? "page" : undefined}>
+                    <Link prefetch={item.path === "/dashboard/students" || item.path === "/dashboard/finance" || item.path === "/dashboard" ? null : false} href={item.path} aria-current={isActive ? "page" : undefined}>
                       <div className={`flex items-center gap-4 px-4 py-3 mx-2 rounded-xl transition-all duration-200 ${isActive ? "bg-blue-100 text-blue-800" : "text-slate-600 hover:text-blue-800 hover:bg-white/80"}`}>
                         <Icon className={`w-5 h-5 ${isActive ? "text-blue-700" : "text-slate-500"}`} />
                         <span className={`text-sm ${isActive ? "font-bold" : "font-medium"}`}>

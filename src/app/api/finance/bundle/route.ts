@@ -69,7 +69,6 @@ async function loadFinance() {
           s.admission_number as student_admission_number,
           s.mobile as student_mobile,
           s.email as student_email,
-          s.applicant_photo as student_photo,
           b.name as branch_name,
           c.name as course_name,
           c.code as course_code

@@ -124,6 +124,23 @@ export async function GET(request: Request) {
       return NextResponse.json(rows);
     }
 
+    if (view === "fees") {
+      const { rows } = await readQuery(`
+        SELECT s.id AS "_id", s.id, coalesce(s.first_name, '') AS "firstName",
+               CASE WHEN lower(trim(s.last_name)) = 'student' THEN '' ELSE trim(s.last_name) END AS "lastName",
+               s.student_id AS "studentId", s.admission_number AS "admissionNumber",
+               s.selected_program AS "selectedProgram", s.fees,
+               greatest(coalesce(s.paid_fee, 0), coalesce(tx.paid, 0))::float8 AS "paidFee"
+        FROM students s
+        LEFT JOIN (
+          SELECT student_id, sum(amount) AS paid FROM fee_transactions
+          WHERE status = 'Completed' GROUP BY student_id
+        ) tx ON tx.student_id = s.id
+        ${whereSQL} ORDER BY s.created_at DESC, s.id
+      `, values);
+      return NextResponse.json(rows);
+    }
+
     // 1. Check Upstash Redis cache (unless manual bust requested)
     if (!bustCache) {
       const cachedStudents = await getCache(cacheKey);

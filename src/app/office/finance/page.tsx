@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { 
   CreditCard, 
@@ -20,8 +20,11 @@ import {
   AlertTriangle
 } from "lucide-react";
 import Link from "next/link";
+import { useLiveFetch } from "@/lib/liveData";
+import { feeTotals } from "@/lib/feeAllocation";
 
 export default function FinanceDashboard() {
+  const [liveFetch, live] = useLiveFetch();
   const [activeTab, setActiveTab] = useState<"revenue" | "payouts" | "student_fees">("revenue");
   const [stats, setStats] = useState({ totalCollected: 0, totalReceivable: 0, activeStudentCount: 0 });
   const [transactions, setTransactions] = useState<any[]>([]);
@@ -54,15 +57,14 @@ export default function FinanceDashboard() {
   const [isSearching, setIsSearching] = useState(false);
 
   const fetchData = async () => {
-    setIsLoading(true);
     try {
       const [statsRes, txnsRes, payoutsRes, staffRes, branchesRes, coursesRes] = await Promise.all([
-        fetch("/api/finance/stats").then(res => res.json()),
-        fetch("/api/finance/transactions").then(res => res.json()),
-        fetch("/api/finance/payouts").then(res => res.json()),
-        fetch("/api/users/staff").then(res => res.json()),
-        fetch("/api/branches").then(res => res.json()),
-        fetch("/api/courses").then(res => res.json())
+        liveFetch("/api/finance/stats").then(res => res.json()),
+        liveFetch("/api/finance/transactions").then(res => res.json()),
+        liveFetch("/api/finance/payouts").then(res => res.json()),
+        liveFetch("/api/users/staff").then(res => res.json()),
+        liveFetch("/api/branches").then(res => res.json()),
+        liveFetch("/api/courses").then(res => res.json())
       ]);
 
       setStats(statsRes);
@@ -80,37 +82,35 @@ export default function FinanceDashboard() {
 
   useEffect(() => {
     fetchData();
-  }, []);
+  }, [live]);
 
+  // Wait for a pause in typing, and ignore answers to an older search.
+  const latestSearch = useRef(0);
   useEffect(() => {
-    if (activeTab === "student_fees") {
-      fetchStudents();
-    }
-  }, [searchQuery, selectedBranch, selectedCourse, activeTab]);
+    if (activeTab !== "student_fees") return;
+    const timer = setTimeout(fetchStudents, searchQuery ? 200 : 0);
+    return () => clearTimeout(timer);
+  }, [searchQuery, selectedBranch, selectedCourse, activeTab, live]);
 
   const fetchStudents = async () => {
+    const search = ++latestSearch.current;
     setIsSearching(true);
     try {
-      const params = new URLSearchParams();
+      const params = new URLSearchParams({ view: "fees" });
       if (searchQuery) params.append("search", searchQuery);
       if (selectedBranch) params.append("selectedBranch", selectedBranch);
       if (selectedCourse) params.append("selectedProgram", selectedCourse);
       
-      const res = await fetch(`/api/students?${params.toString()}`);
+      const res = await liveFetch(`/api/students?${params.toString()}`);
       const data = await res.json();
+      if (search !== latestSearch.current) return;
       setStudents(Array.isArray(data) ? data : []);
     } catch (e) {
       console.error(e);
     } finally {
-      setIsSearching(false);
+      if (search === latestSearch.current) setIsSearching(false);
     }
   };
-
-  useEffect(() => {
-    if (activeTab === "student_fees") {
-      fetchStudents();
-    }
-  }, [activeTab, selectedBranch, selectedCourse]);
 
   const handleCreatePayout = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -403,8 +403,9 @@ export default function FinanceDashboard() {
                         ) : (
                           students.map(student => {
                             const isConfigured = student.fees?.isConfigured;
-                            const totalFees = isConfigured && student.fees?.years ? student.fees.years.reduce((sum: number, fy: any) => sum + (fy.tuition?.total || 0) + (fy.exam?.total || 0) + (fy.other?.total || 0), 0) : 0;
-                            const paidFees = isConfigured && student.fees?.years ? student.fees.years.reduce((sum: number, fy: any) => sum + (fy.tuition?.paid || 0) + (fy.exam?.paid || 0) + (fy.other?.paid || 0), 0) : 0;
+                            const fees = feeTotals(isConfigured ? student.fees?.years || [] : []);
+                            const totalFees = fees.total;
+                            const paidFees = Math.max(fees.paid, Number(student.paidFee) || 0);
                             const balance = totalFees - paidFees;
 
                             return (
