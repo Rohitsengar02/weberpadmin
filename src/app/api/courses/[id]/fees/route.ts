@@ -58,7 +58,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
       const templateToApply = feeStructureTemplate;
       
       // Determine student filter: if batch is specified, apply ONLY to students of that batch!
-      let studentSql = 'SELECT id, fees, paid_fee, batch, session_year, admission_year FROM students WHERE selected_program = $1 OR course_code = $2';
+      let studentSql = 'SELECT id, fees, paid_fee, batch, session_year, admission_year FROM students WHERE (selected_program = $1 OR course_code = $2)';
       const studentParams: any[] = [id, currentCourse.code || ''];
 
       if (batch && String(batch).trim() && batch !== 'All' && batch !== 'default') {
